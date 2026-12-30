@@ -29,7 +29,7 @@ For new work, fetch directly into `origin/main` even if the clone normally fetch
 ```sh
 git fetch origin refs/heads/main:refs/remotes/origin/main &&
 git switch --no-overwrite-ignore main &&
-git merge --ff-only --no-overwrite-ignore origin/main &&
+git merge --ff-only --no-overwrite-ignore --no-autostash origin/main &&
 git rev-parse HEAD origin/main
 ```
 
