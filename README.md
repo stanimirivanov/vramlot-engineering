@@ -2,7 +2,7 @@
 
 This repository defines how Vramlot repositories verify a change and share evidence for review. Each consumer owns its native build, tests and product assertions. Engineering owns the common execution rules and the way an independent reviewer checks completeness.
 
-**Current state** — The development build can inspect a plan, prepare a provider, run checks and evaluate a report against reviewer-controlled expectations. A local pass covers only the requested checks. Released binaries and CI gates remain planned.
+**Current state** — The development build can inspect a plan, prepare a provider, run checks and evaluate a report against reviewer-controlled expectations. A local pass covers only the requested checks. Reviewers can build and recover a tagged candidate. Distribution and CI gates remain planned.
 
 ## Start here
 
@@ -11,6 +11,7 @@ To work on an issue, follow the [contributor guide](CONTRIBUTING.md) from scope 
 | Question | Read |
 |---|---|
 | How do I install a local build and inspect a plan? | [Try the CLI](specs/plan.md#try-it) and check [supported versions](specs/plan.md#supported-versions) |
+| How do I verify a tagged build and recover the same bytes? | [Build, test and recover the executable](specs/release.md) |
 | How do I run a check or diagnose a failed verification? | [Run a consumer](specs/execution.md) and [interpret the result](specs/execution.md#read-the-result) |
 | Can a 2/2 pass leave a required check open? | [Completeness rule](specs/verification.md#decide-whether-evidence-is-complete) and [review exercises](testdata/acceptance/cases.md) |
 | How can I assess a submitted report independently? | [Prepare the reviewer inputs and run acceptance](specs/acceptance.md) |

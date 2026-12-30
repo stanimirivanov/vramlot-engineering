@@ -31,8 +31,8 @@ Both plans should name the same consumer directory and one check, `unit`, with e
 
 | Executable version | Manifest `schema` | JSON result `schemaVersion` | Available operations |
 |---|---|---|---|
-| `dev` | 1 | 1 | `plan`, [`doctor` and `bootstrap`](provider.md), [`check ID` and `verify`](execution.md), [`observe` and `accept`](acceptance.md) |
-| `dev` | No manifest required | 1 | `--help`, `--version` |
+| `dev` or [`tag+commit`](release.md) | 1 | 1 | `plan`, [`doctor` and `bootstrap`](provider.md), [`check ID` and `verify`](execution.md), [`observe` and `accept`](acceptance.md) |
+| `dev` or [`tag+commit`](release.md) | No manifest required | 1 | `--help`, `--version` |
 
 These versions evolve independently. This build rejects other manifest versions, including experimental schema 2. A local `dev` build has no release pin. See the [compatibility rules](../docs/engineering-architecture.md#compatibility-and-trust) before changing any version.
 
