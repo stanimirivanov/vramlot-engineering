@@ -1,0 +1,29 @@
+#!/bin/bash -p
+# Compare two complete sets. The raw evidence retains the runner's paths,
+# elapsed times and independently observed Git installation.
+set -euo pipefail
+(( $# == 2 )) || { echo 'usage: compare LOCAL HOSTED' >&2; exit 2; }
+cmp -- "$1/source.json" "$2/source.json"
+for consumer in platform ui; do
+    for root in "$@"; do
+        dir=$root/$consumer
+        for stream in report decision; do
+            [[ -f $dir/$stream.stderr && $(<"$dir/$stream.exit") == 0 ]]
+        done
+    done
+    jq -es '
+      def comparable:
+        . as [$r,$d] |
+        if ($d.acceptance.complete == true and $d.acceptance.reason == "complete" and
+            $d.acceptance.revision == $r.inputs.revision and $d.acceptance.localExit == 0 and
+            $r.command == "verify" and $r.scope == "full" and $r.exitCode == 0 and
+            $r.summary.passed == 3 and $r.summary.total == 3 and
+            ($r.inputs.git.sha256 | length) == 64)
+        then [($r | del(.root,.inputs.git,.inputs.provider.path,.checks[].durationMs,.checks[].tool.path)),
+              ($d | del(.acceptance.executor.path,.acceptance.evaluator.path))]
+        else error("missing complete verification") end;
+      length == 4 and (.[0:2] | comparable) == (.[2:4] | comparable)
+    ' "$1/$consumer/report.json" "$1/$consumer/decision.json" \
+      "$2/$consumer/report.json" "$2/$consumer/decision.json" >/dev/null
+    printf '%s matches\n' "$consumer"
+done
