@@ -9,7 +9,7 @@ This repository defines how Vramlot repositories verify a change and share evide
 | Question | Read |
 |---|---|
 | What does a successful run establish? | [Architecture and worked examples](docs/engineering-architecture.md#how-acceptance-works) |
-| Who owns a change to the UI, platform or verification rules? | [Ownership and handoffs](docs/engineering-architecture.md#ownership) |
+| Who owns a change to the UI, platform or verification rules? | [Ownership and handoffs](docs/engineering-architecture.md#ownership) and [ADR-001 on independent consumers](docs/decisions/001-keep-consumers-independent.md) |
 | Which decisions are accepted, and how can they change? | [Decision register](docs/README.md) |
 | What did the experiments demonstrate? | [Evidence and limits](docs/evidence.md) |
 

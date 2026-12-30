@@ -102,7 +102,9 @@ The **execution report** describes what ran. The observer separately records the
 
 ### Implementation boundaries
 
-Use one Go module with two independently invocable operations. The consumer runs verification. A trusted reviewer or CI controller invokes acceptance separately with its own selection. They may invoke the same approved build. An executor upgrade still faces the prior approved evaluator. A proposed evaluator must first pass independent qualification against the prior evaluator or a separately reviewed reference.
+Use one Go module with two independently invocable operations. The consumer runs verification. A trusted reviewer or CI controller invokes acceptance separately with its own selection. Both invocations may use the same approved build.
+
+[ADR-003](decisions/003-share-verification-through-an-executable.md#decision) governs independent qualification. For a compatible upgrade, use the previously trusted evaluator. For the first version or an incompatible transition, use a separately reviewed reference. A proposed evaluator must pass this qualification before it can judge submissions.
 
 Keep `cmd/vramlot-eng` responsible for argument handling, rendering and process exit. Group behavior by capability under `internal/`. Start with a small, strictly validated, versioned declaration in `engineering.toml`. TOML is the initial encoding. Preserve the contract and plan a compatible migration if that format changes. The responsibilities below do not each need a package.
 

@@ -18,7 +18,9 @@ Pin each executable by version, target and SHA-256 digest of the bytes that will
 
 An approved selection is eligible for normal verification. A change to a pin is a proposal, even when the replacement matches its new digest. Independently qualify the artifact and obtain owner approval for the exact change before it can count toward readiness. An initial selection requires the same approval. Missing, altered or unapproved selections prevent a complete verdict. Preserve the last working selection.
 
-Acquisition must work without the engineering executable installed. Only explicit preparation can install missing inputs. Isolate selections, verify before activation and again before execution, and run the exact resolved path. Preserve unexpected files for diagnosis. Restore each consumer independently, including its compatible manifest. Keep native commands available during recovery.
+Acquisition must work without the engineering executable installed. Only explicit preparation can install missing inputs. Isolate selections, verify before activation and again before execution, and run the exact resolved path. Preserve unexpected files for diagnosis. Keep native commands available during recovery.
+
+The affected consumer’s maintainer owns recovery. They restore the last approved pin, executable and compatible manifest, then verify the executable against the pin before running it. They rerun the consumer’s checks and confirm that other consumers’ selections remain unchanged.
 
 ## Alternatives and rationale
 
