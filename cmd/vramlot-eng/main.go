@@ -172,7 +172,9 @@ func execute(o options, parseErr error) result {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
 		r.Checks, err = verify.Run(ctx, plan.Root, selected)
-		if err != nil {
+		// Check-specific setup errors already have a diagnostic in the
+		// outcome. Keep the summary and let ExecutionExit apply precedence.
+		if err != nil && len(r.Checks) == 0 {
 			r.Message = err.Error()
 		} else {
 			summary, code := verify.Assess(selected, r.Checks)

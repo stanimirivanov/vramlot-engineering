@@ -37,6 +37,7 @@ type Summary struct {
 }
 
 type observation struct {
+	setupErr      error
 	exitCode      *int
 	signal        int
 	durationMS    int64
@@ -57,6 +58,8 @@ func assessCheck(c Check, obs observation) Outcome {
 	switch {
 	case obs.interrupted:
 		o.Status = interrupted
+	case obs.setupErr != nil:
+		o.Status, o.Message = incomplete, obs.setupErr.Error()
 	case obs.timedOut:
 		o.Status, o.Message = timedOut, fmt.Sprintf("exceeded %d ms", c.TimeoutMS)
 	case obs.signal != 0:

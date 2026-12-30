@@ -208,6 +208,39 @@ command = ["./native", "pass", "unexpected"]
 		calls(t, root, "fail\npass\n")
 	})
 
+	t.Run("output pipe setup failure", func(t *testing.T) {
+		// Limit only the installed CLI. With stdio and Go's two Linux
+		// poll descriptors open, leave room for zero or one complete pipe.
+		const limited = `ulimit -n "$1" && shift && exec "$@"`
+		for _, tc := range []struct{ limit, stream string }{
+			{"6", "stdout"},
+			{"7", "stderr"},
+		} {
+			t.Run(tc.stream, func(t *testing.T) {
+				root := consumer(t, mixed)
+				want := "cannot create " + tc.stream + " pipe"
+				out, _ := invoke(t, "/bin/sh", root, 4, "-c", limited, "sh", tc.limit, cli, "verify", "--format=json")
+				r := decode(t, out)
+				if r.ExitCode != 4 || r.Summary.Total != 2 || r.Summary.Incomplete != 2 || len(r.Checks) != 2 {
+					t.Fatalf("lost setup failure or independent check: %s", out)
+				}
+				for _, c := range r.Checks {
+					if c.Status != "incomplete" || c.ExitCode != nil || c.Signal != 0 || c.OutputIncomplete ||
+						!strings.Contains(c.Message, want) || !strings.Contains(c.Message, syscall.EMFILE.Error()) {
+						t.Fatalf("unexpected pipe failure: %+v", c)
+					}
+				}
+				human, _ := invoke(t, "/bin/sh", root, 4, "-c", limited, "sh", tc.limit, cli, "check", "unit")
+				if !strings.Contains(human, r.Checks[1].Message) || !strings.Contains(human, "(exit 4)") {
+					t.Fatalf("missing setup diagnostic: %s", human)
+				}
+				if _, err := os.Stat(filepath.Join(root, "calls")); !os.IsNotExist(err) {
+					t.Fatalf("unexpected command execution: %v", err)
+				}
+			})
+		}
+	})
+
 	t.Run("plan shows bound and prerequisite", func(t *testing.T) {
 		root := consumer(t, mixed+"after = 'assertion'\ntimeoutMs = 321\n")
 		out, _ := invoke(t, cli, root, 0, "plan", "--format=json")

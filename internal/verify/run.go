@@ -19,6 +19,7 @@ import (
 // Run owns the CLI's working directory and subprocesses for one invocation.
 // As a Linux subreaper it inherits orphaned grandchildren, even inside a
 // container whose init process does not reap them.
+// Check setup failures return all outcomes alongside the first setup error.
 func Run(ctx context.Context, root string, selected []Check) ([]Outcome, error) {
 	// exec.Command searches PATH before Cmd.Dir takes effect. Search from
 	// the consumer root, including Go's refusal of implicit relative matches.
@@ -29,6 +30,7 @@ func Run(ctx context.Context, root string, selected []Check) ([]Outcome, error) 
 		return nil, errors.New("cannot enable child process cleanup")
 	}
 	outcomes := make([]Outcome, 0, len(selected))
+	var setupErr error
 	previousPassed := false
 	for _, c := range selected {
 		var o Outcome
@@ -38,12 +40,16 @@ func Run(ctx context.Context, root string, selected []Check) ([]Outcome, error) 
 		case c.After != "" && !previousPassed:
 			o = Outcome{ID: c.ID, Status: blocked, Message: fmt.Sprintf("requires passing check %q", c.After)}
 		default:
-			o = assessCheck(c, runCheck(ctx, root, c))
+			obs := runCheck(ctx, root, c)
+			o = assessCheck(c, obs)
+			if setupErr == nil {
+				setupErr = obs.setupErr
+			}
 		}
 		previousPassed = o.Status == passed
 		outcomes = append(outcomes, o)
 	}
-	return outcomes, nil
+	return outcomes, setupErr
 }
 
 // Split the cleanup allowance so a helper holding an inherited pipe cannot
@@ -61,9 +67,14 @@ func runCheck(parent context.Context, root string, c Check) observation {
 	var obs observation
 	// The check context retains the first cancellation cause. A later
 	// interrupt still determines the invocation exit and blocks future checks.
-	cause := runWithOutput(ctx, cmd, &obs)
-	obs.timedOut = cause == context.DeadlineExceeded
-	obs.interrupted = cause == context.Canceled
+	switch err := runWithOutput(ctx, cmd, &obs); err {
+	case context.DeadlineExceeded:
+		obs.timedOut = true
+	case context.Canceled:
+		obs.interrupted = true
+	default:
+		obs.setupErr = err
+	}
 	if state := cmd.ProcessState; state != nil {
 		if code := state.ExitCode(); code >= 0 {
 			obs.exitCode = &code
@@ -76,17 +87,18 @@ func runCheck(parent context.Context, root string, c Check) observation {
 }
 
 // Cmd.Wait prioritizes a nonzero exit over a pipe error. Own the pipes so
-// both facts survive. Capture the cancellation cause before reaping.
+// both facts survive. Return any pipe setup error or the cancellation
+// cause observed before reaping.
 func runWithOutput(ctx context.Context, cmd *exec.Cmd, obs *observation) error {
 	stdout, outWriter, err := os.Pipe()
 	if err != nil {
-		return ctx.Err()
+		return fmt.Errorf("cannot create stdout pipe (%w)", err)
 	}
 	stderr, errWriter, err := os.Pipe()
 	if err != nil {
 		stdout.Close()
 		outWriter.Close()
-		return ctx.Err()
+		return fmt.Errorf("cannot create stderr pipe (%w)", err)
 	}
 	cmd.Stdout, cmd.Stderr = outWriter, errWriter
 	if err = ctx.Err(); err == nil {
