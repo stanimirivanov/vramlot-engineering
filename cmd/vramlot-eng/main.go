@@ -152,9 +152,9 @@ func render(r result, asJSON bool, out, errOut io.Writer) error {
 		return err
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "Plan for %s (manifest schema %d)\n", r.Root, r.ManifestSchema)
+	fmt.Fprintf(&b, "Plan for %q (manifest schema %d)\n", r.Root, r.ManifestSchema)
 	for _, c := range r.Plan {
-		fmt.Fprintf(&b, "  %s  %s (arguments: %d)\n", c.ID, c.Executable, c.ArgumentCount)
+		fmt.Fprintf(&b, "  %q  %q (arguments: %d)\n", c.ID, c.Executable, c.ArgumentCount)
 	}
 	_, err := io.WriteString(out, b.String())
 	return err

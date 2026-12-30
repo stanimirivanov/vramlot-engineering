@@ -17,14 +17,14 @@ const manifestName = "engineering.toml"
 const manifestSchema = 1
 
 type Plan struct {
-	Root   string  `toml:"-"`
-	Schema int     `toml:"schema"`
-	Checks []Check `toml:"checks"`
+	Root   string
+	Schema int
+	Checks []Check
 }
 
 type Check struct {
-	ID      string   `toml:"id"`
-	Command []string `toml:"command"`
+	ID      string
+	Command []string
 }
 
 func LoadPlan(explicitRoot string) (*Plan, error) {
@@ -43,37 +43,79 @@ func LoadPlan(explicitRoot string) (*Plan, error) {
 	if !info.Mode().IsRegular() {
 		return nil, fmt.Errorf("%s must be a regular file", path)
 	}
-	plan := &Plan{Root: root}
-	meta, err := toml.DecodeFile(path, plan)
-	// The decoder also matches keys case-insensitively. Check the original
-	// spelling before reporting any type error from that match.
-	for _, k := range meta.Keys() {
-		switch k.String() {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	// Decode fields individually so diagnostics can identify them without
+	// echoing the decoder's input values.
+	var fields map[string]toml.Primitive
+	source := string(data)
+	meta, err := toml.Decode(source, &fields)
+	if err != nil {
+		var syntax toml.ParseError
+		if !errors.As(err, &syntax) {
+			return nil, fmt.Errorf("%s: invalid TOML", path)
+		}
+		// The decoder miscounts lines at an unfinished escape and columns at
+		// line starts. Its byte offset starts after the UTF-8 byte order mark.
+		source = strings.TrimPrefix(source, "\uFEFF")
+		offset := min(max(syntax.Position.Start, 0), len(source))
+		line := 1 + strings.Count(source[:offset], "\n")
+		return nil, fmt.Errorf("%s:%d: invalid TOML", path, line)
+	}
+	// Match field names exactly. Deeper keys belong to malformed values,
+	// so leave them to the type checks and keep them out of diagnostics.
+	for _, key := range meta.Keys() {
+		field := key[:1]
+		if key[0] == "checks" && len(key) > 1 {
+			field = key[:2]
+		}
+		switch field.String() {
 		case "schema", "checks", "checks.id", "checks.command":
 		default:
-			return nil, fmt.Errorf("%s: unknown field %q", path, k.String())
+			return nil, fmt.Errorf("%s: unknown field %q", path, field.String())
 		}
 	}
-	if err != nil {
-		// Parser diagnostics can quote arbitrary values from the manifest.
-		var syntax toml.ParseError
-		var file *os.PathError
-		switch {
-		case errors.As(err, &file):
-			return nil, err
-		case errors.As(err, &syntax):
-			return nil, fmt.Errorf("%s:%d: invalid TOML at column %d", path, syntax.Position.Line, syntax.Position.Col)
-		default:
-			return nil, fmt.Errorf("%s: expected integer schema and [[checks]] with string id and string array command", path)
-		}
-	}
+	plan := &Plan{Root: root}
 	if !meta.IsDefined("schema") {
 		return nil, fmt.Errorf("%s: missing schema, expected schema = %d", path, manifestSchema)
+	}
+	if err := meta.PrimitiveDecode(fields["schema"], &plan.Schema); err != nil {
+		return nil, fmt.Errorf("%s: schema must be an integer", path)
+	}
+	plan.Checks, err = decodeChecks(&meta, fields["checks"])
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	if err := plan.validate(); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	return plan, nil
+}
+
+func decodeChecks(meta *toml.MetaData, raw toml.Primitive) ([]Check, error) {
+	var entries []toml.Primitive
+	if err := meta.PrimitiveDecode(raw, &entries); err != nil {
+		return nil, errors.New("checks must be an array of tables")
+	}
+	checks := make([]Check, len(entries))
+	for i, entry := range entries {
+		var fields struct {
+			ID      toml.Primitive `toml:"id"`
+			Command toml.Primitive `toml:"command"`
+		}
+		if err := meta.PrimitiveDecode(entry, &fields); err != nil {
+			return nil, fmt.Errorf("check %d must be a table", i+1)
+		}
+		if err := meta.PrimitiveDecode(fields.ID, &checks[i].ID); err != nil {
+			return nil, fmt.Errorf("check %d: id must be a string", i+1)
+		}
+		if err := meta.PrimitiveDecode(fields.Command, &checks[i].Command); err != nil {
+			return nil, fmt.Errorf("check %d: command must be an array of strings", i+1)
+		}
+	}
+	return checks, nil
 }
 
 func (p *Plan) validate() error {
@@ -133,10 +175,20 @@ func findRoot(explicit string) (string, error) {
 			return "", err
 		}
 		// In a linked worktree .git is a file, in a normal checkout a directory.
-		if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil || dir == filepath.Dir(dir) {
+		marker := filepath.Join(dir, ".git")
+		if info, err := os.Lstat(marker); err == nil {
+			if info.Mode()&os.ModeSymlink != 0 {
+				info, err = os.Stat(marker)
+			}
+			if err != nil || (!info.Mode().IsRegular() && !info.IsDir()) {
+				return "", fmt.Errorf("%s must resolve to a regular file or directory, or select a root with --root", marker)
+			}
 			break
 		} else if !errors.Is(err, os.ErrNotExist) {
 			return "", err
+		}
+		if dir == filepath.Dir(dir) {
+			break
 		}
 	}
 	if found == "" {

@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -140,7 +141,7 @@ command = ["uninstalled-tool", "private argument", ""]
 			t.Fatalf("unexpected plan: %s", explicit)
 		}
 		human := run(t, sub, 0, "plan")
-		for _, word := range []string{root, "unit", "touch", "syntax", "uninstalled-tool"} {
+		for _, word := range []string{fmt.Sprintf("%q", root), "unit", "touch", "syntax", "uninstalled-tool"} {
 			if !strings.Contains(human, word) {
 				t.Errorf("human plan missing %q: %s", word, human)
 			}
@@ -150,7 +151,29 @@ command = ["uninstalled-tool", "private argument", ""]
 		}
 	})
 
-	invalid := func(t *testing.T, dir, diagnostic string, args ...string) {
+	t.Run("distinct human plan rows", func(t *testing.T) {
+		root := filepath.Join(consumerRoot(t), "my\nrepo")
+		if err := os.Mkdir(root, 0700); err != nil {
+			t.Fatal(err)
+		}
+		manifest(t, root, `schema = 1
+[[checks]]
+id = "unit  full"
+command = ["test"]
+[[checks]]
+id = "unit"
+command = ["full  test"]
+`)
+		human := run(t, root, 0, "plan")
+		want := `  "unit  full"  "test" (arguments: 0)
+  "unit"  "full  test" (arguments: 0)
+`
+		if !strings.HasSuffix(human, want) || !strings.Contains(human, `my\nrepo"`) || strings.Count(human, "\n") != 3 {
+			t.Fatalf("want a single header and two distinct rows, got %q", human)
+		}
+	})
+
+	invalid := func(t *testing.T, dir, diagnostic string, args ...string) string {
 		t.Helper()
 		output := run(t, dir, 2, args...)
 		got := decode(t, output)
@@ -158,7 +181,30 @@ command = ["uninstalled-tool", "private argument", ""]
 			strings.Contains(output, "private") || strings.Contains(output, marker) {
 			t.Errorf("want %q and no partial plan or values, got %s", diagnostic, output)
 		}
+		return got.Message
 	}
+
+	t.Run("syntax error locations", func(t *testing.T) {
+		for _, tc := range []struct {
+			name, input string
+			line        int
+		}{
+			{"first column", "schema=1\n[[checks]]\nid='a'\ncommand=['x']\n@\n", 5},
+			{"unfinished escape", `schema="private\`, 1},
+			{"unfinished escape on last line", "schema=1\n[[checks]]\nid='a'\n" + `command=["private\`, 4},
+			{"UTF-8 byte order mark", "\uFEFFschema=1\r\n@\r\n", 2},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				root := consumerRoot(t)
+				manifest(t, root, tc.input)
+				want := fmt.Sprintf("engineering.toml:%d: invalid TOML", tc.line)
+				msg := invalid(t, root, "invalid TOML", "plan", "--format=json")
+				if !strings.HasSuffix(msg, want) {
+					t.Errorf("want %q without a column, got %q", want, msg)
+				}
+			})
+		}
+	})
 
 	t.Run("invalid manifest", func(t *testing.T) {
 		for _, tc := range []struct{ name, input, diagnostic string }{
@@ -171,12 +217,20 @@ command = ["uninstalled-tool", "private argument", ""]
 			{"V08 wrong top-level case and type", "Schema = 'bad'\n" + valid, "Schema"},
 			{"unsupported schema", strings.Replace(valid, "schema = 1", "schema = 42", 1), "42"},
 			{"missing schema", strings.TrimPrefix(valid, "schema = 1\n"), "schema"},
+			{"wrong schema type", strings.Replace(valid, "schema = 1", "schema = 'private'", 1), "schema must be an integer"},
+			{"table as schema", strings.Replace(valid, "schema = 1", "schema = {private = 1}", 1), "schema must be an integer"},
+			{"wrong checks type", "schema = 1\nchecks = 'private'", "checks must be an array of tables"},
+			{"wrong entry type", "schema = 1\nchecks = [{id='ok', command=['x']}, 'private']", "check 2 must be a table"},
+			{"wrong ID type", strings.Replace(valid, `id = "syntax"`, "id = 12", 1), "check 2: id must be a string"},
+			{"table as ID", strings.Replace(valid, `id = "syntax"`, "id = {private = 1}", 1), "check 2: id must be a string"},
+			{"wrong argument type", strings.Replace(valid, `"private argument", ""`, `"private argument", 12`, 1), "check 2: command must be an array of strings"},
+			{"table as argument", strings.Replace(valid, `"private argument"`, "{private = 1}", 1), "check 2: command must be an array of strings"},
 			{"bad TOML", valid + "bad = [", "engineering.toml"},
 			{"blank ID", valid + "\n[[checks]]\nid=' '\ncommand=['x']", "id"},
 			{"missing command", valid + "\n[[checks]]\nid='last'", "command"},
 			{"empty command", valid + "\n[[checks]]\nid='last'\ncommand=[]", "command"},
 			{"blank executable", valid + "\n[[checks]]\nid='last'\ncommand=[' ']", "command"},
-			{"wrong command type", valid + "\n[[checks]]\nid='last'\ncommand='private value'", "command"},
+			{"wrong command type", valid + "\n[[checks]]\nid='last'\ncommand='private value'", "check 3: command must be an array of strings"},
 			{"nul in argument", valid + "\n[[checks]]\nid='last'\ncommand=['x',\"\\u0000\"]", "command"},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
@@ -187,13 +241,19 @@ command = ["uninstalled-tool", "private argument", ""]
 		}
 	})
 
-	t.Run("root selection", func(t *testing.T) {
+	nestedConsumer := func(t *testing.T) (string, string) {
+		t.Helper()
 		outer := consumerRoot(t)
 		inner := filepath.Join(outer, "inner")
 		if err := os.Mkdir(inner, 0700); err != nil {
 			t.Fatal(err)
 		}
 		manifest(t, outer, valid)
+		return outer, inner
+	}
+
+	t.Run("root selection", func(t *testing.T) {
+		outer, inner := nestedConsumer(t)
 		invalid(t, inner, "engineering.toml", "plan", "--root=.", "--format=json")
 		manifest(t, inner, valid)
 		invalid(t, inner, "--root", "plan", "--format", "json")
@@ -211,13 +271,36 @@ command = ["uninstalled-tool", "private argument", ""]
 		}
 	})
 
-	t.Run("no inheritance across worktrees", func(t *testing.T) {
-		outer := consumerRoot(t)
-		manifest(t, outer, valid)
-		worktree := filepath.Join(outer, "worktree")
-		if err := os.Mkdir(worktree, 0700); err != nil {
+	t.Run("dangling Git symlink", func(t *testing.T) {
+		outer, inner := nestedConsumer(t)
+		manifest(t, inner, valid)
+		target := filepath.Join(inner, "gitdir")
+		if err := os.Symlink(target, filepath.Join(inner, ".git")); err != nil {
 			t.Fatal(err)
 		}
+		invalid(t, inner, ".git must resolve to a regular file or directory", "plan", "--format=json")
+		if got := decode(t, run(t, inner, 0, "plan", "--root=..", "--format=json")); got.Root != outer {
+			t.Fatalf("explicit root selected %q, want %q", got.Root, outer)
+		}
+		if err := os.Mkdir(target, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if got := decode(t, run(t, inner, 0, "plan", "--format=json")); got.Root != inner {
+			t.Fatalf("crossed restored Git boundary: %s", got.Root)
+		}
+	})
+
+	t.Run("named pipe as Git boundary", func(t *testing.T) {
+		_, inner := nestedConsumer(t)
+		manifest(t, inner, valid)
+		if err := syscall.Mkfifo(filepath.Join(inner, ".git"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		invalid(t, inner, ".git must resolve to a regular file or directory", "plan", "--format=json")
+	})
+
+	t.Run("no inheritance across worktrees", func(t *testing.T) {
+		_, worktree := nestedConsumer(t)
 		if err := os.WriteFile(filepath.Join(worktree, ".git"), []byte("gitdir: elsewhere"), 0600); err != nil {
 			t.Fatal(err)
 		}

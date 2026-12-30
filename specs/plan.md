@@ -40,7 +40,7 @@ These versions evolve independently. This build rejects other manifest versions,
 
 Use `--root DIR` to select the exact directory containing `engineering.toml`. Relative paths start at the caller’s working directory. The resolved root must be a valid UTF-8 path so both output formats identify the same directory.
 
-Without `--root`, search the working directory and its parents through the first directory containing a `.git` file or directory, or the filesystem root. Exactly one manifest must be present in that search. Use an explicit root to resolve ambiguity. The CLI never merges declarations.
+Without `--root`, search the working directory and its parents through the first directory containing a `.git` regular file or directory, or the filesystem root. A symbolic link must resolve to one of those types. A broken link, named pipe or other invalid `.git` entry stops discovery with exit 2. Exactly one manifest must be present in the search. Use an explicit root to resolve ambiguity or bypass discovery. The CLI never merges declarations.
 
 ## Declare checks
 
@@ -49,7 +49,7 @@ The manifest requires integer `schema = 1` and at least one entry in the `checks
 - `id` is a unique, case-sensitive, nonempty string without control characters or surrounding whitespace.
 - `command` is an array of literal strings. The first is a nonblank executable name or path without control characters. Further arguments may be empty. NUL is invalid anywhere. Keep native build settings and assertions in the consumer.
 
-Root paths, check IDs and executable names appear in output. Keep secrets out of the declaration. Inspection reports argument counts and omits argument values.
+Human plans quote the root path, check IDs and executable names separately so spaces and line breaks stay unambiguous. Inspection reports argument counts and omits argument values. Keep secrets out of the declaration.
 
 ## Read the result
 
@@ -57,4 +57,4 @@ Choose `--format human` (default) or `--format json`. Options can precede or fol
 
 Human diagnostics go to stderr. A JSON request emits one object on stdout even for invalid input. It includes `schemaVersion`, `engineeringVersion`, `exitCode` and the command when recognized. Help, version and errors use `message`. A successful plan adds `root`, `manifestSchema` and an ordered `plan` array of `id`, `executable` and `argumentCount`.
 
-Exit 0 means the request succeeded. Exit 2 indicates an invalid request, root or declaration. The CLI rejects the whole plan, including on an empty inventory (V06), duplicate ID (V07) or unknown field (V08). It names the offending ID or field. A result write failure returns 4.
+Exit 0 means the request succeeded. Exit 2 indicates an invalid request, root or declaration. The CLI rejects the whole plan, including on an empty inventory (V06), duplicate ID (V07) or unknown field (V08). It names the offending ID or field. Type errors within a check identify its position in declaration order, starting at 1. TOML syntax errors report the file and line. A result write failure returns 4.
