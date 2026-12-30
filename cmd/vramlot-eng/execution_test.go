@@ -298,14 +298,30 @@ command = ["./native", "pass", "last"]
 		}
 	})
 
+	t.Run("timeout during drain takes precedence over native failure", func(t *testing.T) {
+		root := consumer(t, `[[checks]]
+id = "server"
+command = ["./native", "linger", "fail"]
+timeoutMs = 120
+`)
+		out, _ := invoke(t, cli, root, 3, "verify", "--format=json")
+		assertStopped(t, root)
+		r := decode(t, out)
+		if r.ExitCode != 3 || r.Summary.TimedOut != 1 || r.Summary.Failed != 0 ||
+			len(r.Checks) != 1 || r.Checks[0].Status != "timedOut" || !r.Checks[0].OutputIncomplete ||
+			r.Checks[0].ExitCode == nil || *r.Checks[0].ExitCode != 23 {
+			t.Fatalf("lost timeout, drain gap or native exit: %s", out)
+		}
+	})
+
 	t.Run("V05 interrupt tree", func(t *testing.T) {
 		root := consumer(t, strings.Replace(tree, "tree", "detached", 1)+mixed)
-		r := interruptCheck(t, cli, root, os.Interrupt, false)
+		r := interruptCheck(t, cli, root, os.Interrupt, nil)
 		if r.ExitCode != 130 || len(r.Checks) != 3 || r.Summary.Interrupted != 1 || r.Summary.Blocked != 2 ||
 			r.Checks[0].Status != "interrupted" || r.Checks[0].Signal == 0 || r.Checks[1].Status != "blocked" {
 			t.Fatalf("unexpected interruption: %+v", r)
 		}
-		calls(t, root, "detached\nlisten\n")
+		calls(t, root, "detached\nlisten|detached\n")
 	})
 
 	t.Run("deadline stops a leader that changes groups", func(t *testing.T) {
@@ -328,6 +344,13 @@ command = ["./native", "pass", "last"]
 			{"intermediate changes groups", "nested", nil},
 			{"interrupt", "late", os.Interrupt},
 			{"terminate", "late", syscall.SIGTERM},
+			{"orphan on deadline", "orphan", nil},
+			{"orphan on interrupt", "orphan", os.Interrupt},
+			{"orphan on terminate", "orphan", syscall.SIGTERM},
+			{"detached parent on interrupt", "detached-orphan", os.Interrupt},
+			{"writer on deadline", "writer", nil},
+			{"writer on interrupt", "writer", os.Interrupt},
+			{"writer on terminate", "writer", syscall.SIGTERM},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				late := strings.Replace(tree, "tree", tc.mode, 1)
@@ -342,13 +365,10 @@ command = ["./native", "pass", "last"]
 					want = "timedOut"
 				} else {
 					root = consumer(t, late)
-					r = interruptCheck(t, cli, root, tc.sig, true)
+					r = interruptCheck(t, cli, root, tc.sig, exited)
 				}
 				if len(r.Checks) != 1 || r.Checks[0].Status != want || r.Checks[0].ExitCode == nil || *r.Checks[0].ExitCode != 0 {
 					t.Fatalf("lost cancellation or leader exit: %+v", r)
-				}
-				if _, err := os.Stat(filepath.Join(root, "late")); !os.IsNotExist(err) {
-					t.Fatalf("helper ran after cancellation: %v", err)
 				}
 			})
 		}
@@ -356,12 +376,25 @@ command = ["./native", "pass", "last"]
 
 	t.Run("interrupt during timeout cleanup preserves the timeout", func(t *testing.T) {
 		root := consumer(t, strings.Replace(tree, "tree", "detached", 1)+"timeoutMs = 400\n"+mixed)
-		r := interruptCheck(t, cli, root, os.Interrupt, true)
+		// Hold a writer outside the child tree so the interrupt can arrive
+		// during drainage even when all descendants stop immediately.
+		var writer *os.File
+		r := interruptCheck(t, cli, root, os.Interrupt, func(pid int) bool {
+			if writer == nil {
+				var err error
+				writer, err = os.OpenFile(fmt.Sprintf("/proc/%d/fd/1", pid), os.O_WRONLY, 0)
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { writer.Close() })
+			}
+			return exited(pid)
+		})
 		if r.ExitCode != 130 || len(r.Checks) != 3 || r.Summary.TimedOut != 1 || r.Summary.Blocked != 2 ||
 			r.Checks[0].Status != "timedOut" || r.Checks[0].Signal != int(syscall.SIGKILL) {
 			t.Fatalf("interrupt replaced timeout: %+v", r)
 		}
-		calls(t, root, "detached\nlisten\n")
+		calls(t, root, "detached\nlisten|detached\n")
 	})
 
 	t.Run("cannot write report", func(t *testing.T) {
@@ -381,7 +414,7 @@ command = ["./native", "pass", "last"]
 	})
 }
 
-func interruptCheck(t *testing.T, cli, root string, sig os.Signal, afterExit bool) response {
+func interruptCheck(t *testing.T, cli, root string, sig os.Signal, ready func(int) bool) response {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
@@ -392,12 +425,11 @@ func interruptCheck(t *testing.T, cli, root string, sig os.Signal, afterExit boo
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	// Wait for the listener and, when requested, the direct child's exit.
-	// Its helper still holds the output pipes during this phase.
+	// Wait for the listener and the requested interruption point.
 	for {
 		if _, err := os.Stat(filepath.Join(root, "ready")); err == nil {
-			parent, _, _ := listenerInfo(t, root)
-			if !afterExit || syscall.Kill(parent, 0) == syscall.ESRCH {
+			leader, _, _, _ := listenerInfo(t, root)
+			if ready == nil || ready(leader) {
 				break
 			}
 		}
@@ -416,24 +448,32 @@ func interruptCheck(t *testing.T, cli, root string, sig os.Signal, afterExit boo
 	return decode(t, out.String())
 }
 
-func listenerInfo(t *testing.T, root string) (int, int, string) {
+// A leader can have exited without being reaped yet. assertStopped still
+// requires every process to be gone when the CLI returns.
+func exited(pid int) bool {
+	stat, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
+	return os.IsNotExist(err) || bytes.Contains(stat, []byte(") Z "))
+}
+
+func listenerInfo(t *testing.T, root string) (leader, parent, child int, address string) {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join(root, "ready"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	var parent, child int
-	var address string
-	if _, err := fmt.Sscan(string(data), &parent, &child, &address); err != nil {
+	if _, err := fmt.Sscan(string(data), &leader, &parent, &child, &address); err != nil {
 		t.Fatal(err)
 	}
-	return parent, child, address
+	return leader, parent, child, address
 }
 
 func assertStopped(t *testing.T, root string) {
 	t.Helper()
-	parent, child, address := listenerInfo(t, root)
-	for _, pid := range []int{parent, child} {
+	if _, err := os.Stat(filepath.Join(root, "late")); !os.IsNotExist(err) {
+		t.Errorf("helper ran after cancellation: %v", err)
+	}
+	leader, parent, child, address := listenerInfo(t, root)
+	for _, pid := range []int{leader, parent, child} {
 		if err := syscall.Kill(pid, 0); err != syscall.ESRCH {
 			t.Errorf("process %d still present: %v", pid, err)
 		}

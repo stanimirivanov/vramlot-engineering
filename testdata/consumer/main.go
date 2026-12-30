@@ -2,10 +2,12 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"net"
 	"os"
 	"os/exec"
+	"os/signal"
 	"strings"
 	"syscall"
 	"time"
@@ -36,16 +38,28 @@ func main() {
 			panic(err)
 		}
 		time.Sleep(time.Second)
-	case "tree", "detached", "linger", "late", "nested", "bridge":
+	case "tree", "detached", "linger", "late", "nested", "bridge", "orphan", "detached-orphan", "parent", "writer":
 		child := exec.Command(os.Args[0], "listen")
 		child.Stdout, child.Stderr = os.Stdout, os.Stderr
 		switch os.Args[1] {
+		case "orphan", "detached-orphan":
+			child.Args[1] = "parent"
+			child.SysProcAttr = &syscall.SysProcAttr{Setsid: os.Args[1] == "detached-orphan"}
+		case "parent":
+			child.Args = append(child.Args, "orphan", fmt.Sprint(os.Getppid()))
+		case "writer":
+			child.Args = append(child.Args, "writer")
 		case "nested":
 			child.Args[1] = "bridge"
-		case "late", "bridge":
+		case "bridge":
+			child.Args = append(child.Args, "mark", fmt.Sprint(os.Getppid()))
+		case "late":
 			child.Args = append(child.Args, "mark")
 		case "detached", "linger":
 			child.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+			if os.Args[1] == "detached" {
+				child.Args = append(child.Args, "detached")
+			}
 		}
 		if err := child.Start(); err != nil {
 			panic(err)
@@ -57,7 +71,7 @@ func main() {
 			if err := syscall.Setpgid(0, 0); err != nil {
 				panic(err)
 			}
-		case "linger", "late", "nested":
+		case "linger", "late", "nested", "orphan", "detached-orphan", "writer":
 			for {
 				if _, err := os.Stat("ready"); err == nil {
 					if len(os.Args) > 2 && os.Args[2] == "fail" {
@@ -77,22 +91,54 @@ func main() {
 			panic(err)
 		}
 		defer ln.Close()
-		ready := fmt.Sprintf("%d %d %s", os.Getppid(), os.Getpid(), ln.Addr())
+		var mode string
+		if len(os.Args) > 2 {
+			mode = os.Args[2]
+		}
+		parent := os.Getppid()
+		leader := fmt.Sprint(parent)
+		if len(os.Args) > 3 {
+			// A nested listener also records the leader that started its parent.
+			leader = os.Args[3]
+		}
+		if mode == "writer" {
+			signal.Ignore(syscall.SIGPIPE)
+		}
+		ready := fmt.Sprintf("%s %d %d %s", leader, parent, os.Getpid(), ln.Addr())
 		if err := os.WriteFile("ready.tmp", []byte(ready), 0600); err != nil {
 			panic(err)
 		}
 		if err := os.Rename("ready.tmp", "ready"); err != nil {
 			panic(err)
 		}
-		if len(os.Args) > 2 && os.Args[2] == "mark" {
-			// A surviving helper can still act after the leader exits, before
-			// the output drain limit. Leave evidence of that side effect.
-			time.Sleep(180 * time.Millisecond)
-			if err := os.WriteFile("late", []byte("ran"), 0600); err != nil {
-				panic(err)
+		// Record a side effect as soon as the helper observes teardown.
+		deadline := time.Now().Add(8 * time.Second)
+		switch mode {
+		case "orphan", "detached":
+			for os.Getppid() == parent && time.Now().Before(deadline) {
+				time.Sleep(100 * time.Microsecond)
 			}
+			if mode == "detached" {
+				// Allow time for adoption, less than the output drain limit.
+				time.Sleep(100 * time.Millisecond)
+			}
+		case "writer":
+			for time.Now().Before(deadline) {
+				if _, err := os.Stdout.Write([]byte("x")); errors.Is(err, syscall.EPIPE) {
+					break
+				} else if err != nil {
+					panic(err)
+				}
+			}
+		case "mark":
+			time.Sleep(180 * time.Millisecond)
+		default:
+			time.Sleep(8 * time.Second) // Safety bound if the CLI fails to stop the tree.
+			return
 		}
-		time.Sleep(8 * time.Second) // Safety bound if the CLI fails to stop the tree.
+		if err := os.WriteFile("late", []byte("ran"), 0600); err != nil {
+			panic(err)
+		}
 	default:
 		os.Exit(99)
 	}

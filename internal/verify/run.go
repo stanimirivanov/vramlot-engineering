@@ -20,7 +20,7 @@ import (
 // As a Linux subreaper it inherits orphaned grandchildren, even inside a
 // container whose init process does not reap them.
 func Run(ctx context.Context, root string, selected []Check) ([]Outcome, error) {
-	// CommandContext searches PATH before Cmd.Dir takes effect. Search from
+	// exec.Command searches PATH before Cmd.Dir takes effect. Search from
 	// the consumer root, including Go's refusal of implicit relative matches.
 	if err := os.Chdir(root); err != nil {
 		return nil, errors.New("cannot enter consumer root")
@@ -55,14 +55,13 @@ func runCheck(parent context.Context, root string, c Check) observation {
 	ctx, cancel := context.WithTimeout(parent, time.Duration(c.TimeoutMS)*time.Millisecond)
 	defer cancel()
 	start := time.Now()
-	cmd := exec.CommandContext(ctx, c.Command[0], c.Command[1:]...)
+	cmd := exec.Command(c.Command[0], c.Command[1:]...)
 	cmd.Dir = root
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	var obs observation
-	runWithOutput(ctx, cmd, &obs)
 	// The check context retains the first cancellation cause. A later
 	// interrupt still determines the invocation exit and blocks future checks.
-	cause := ctx.Err()
+	cause := runWithOutput(ctx, cmd, &obs)
 	obs.timedOut = cause == context.DeadlineExceeded
 	obs.interrupted = cause == context.Canceled
 	if state := cmd.ProcessState; state != nil {
@@ -71,65 +70,116 @@ func runCheck(parent context.Context, root string, c Check) observation {
 		} else {
 			obs.signal = int(state.Sys().(syscall.WaitStatus).Signal())
 		}
-		obs.cleanupFailed = !reapDescendants()
 	}
 	obs.durationMS = time.Since(start).Milliseconds()
 	return obs
 }
 
 // Cmd.Wait prioritizes a nonzero exit over a pipe error. Own the pipes so
-// both facts survive, and discard native output without retaining its bytes.
-func runWithOutput(ctx context.Context, cmd *exec.Cmd, obs *observation) {
+// both facts survive. Capture the cancellation cause before reaping.
+func runWithOutput(ctx context.Context, cmd *exec.Cmd, obs *observation) error {
 	stdout, outWriter, err := os.Pipe()
 	if err != nil {
-		return
+		return ctx.Err()
 	}
 	stderr, errWriter, err := os.Pipe()
 	if err != nil {
 		stdout.Close()
 		outWriter.Close()
-		return
+		return ctx.Err()
 	}
 	cmd.Stdout, cmd.Stderr = outWriter, errWriter
+	if err = ctx.Err(); err == nil {
+		err = cmd.Start()
+	}
+	outWriter.Close()
+	errWriter.Close()
+	if err != nil {
+		stdout.Close()
+		stderr.Close()
+		return ctx.Err()
+	}
+
 	done := make(chan error, 2)
 	drain := func(r *os.File, count *int64) {
 		var err error
 		*count, err = io.Copy(io.Discard, r)
-		r.Close()
 		done <- err
 	}
 	go drain(stdout, &obs.stdoutBytes)
 	go drain(stderr, &obs.stderrBytes)
-	cancelled := ctx.Done()
-	cmd.Cancel = func() error {
-		// Run waits for this callback. Once the group has been stopped,
-		// allow the readers to drain the last buffered bytes.
-		cancelled = nil
-		unix.Kill(-cmd.Process.Pid, unix.SIGKILL)
-		// The leader may have moved out of its original group.
-		return cmd.Process.Kill()
-	}
-	cmd.Run()
-	outWriter.Close()
-	errWriter.Close()
 
-	timer := time.NewTimer(drainLimit)
-	defer timer.Stop()
-	for pending := 2; pending > 0; {
-		select {
-		case err := <-done:
-			obs.outputFailed = obs.outputFailed || err != nil
-			pending--
-			continue
-		case <-cancelled:
-			// Cancellation arrived after the leader exited. End drainage
-			// now and reap the adopted tree, even across group changes.
-		case <-timer.C:
+	pending := 2
+	waitForOutput := func(cancelled <-chan struct{}) {
+		timer := time.NewTimer(drainLimit)
+		defer timer.Stop()
+		for pending > 0 {
+			select {
+			case err := <-done:
+				obs.outputFailed = obs.outputFailed || err != nil
+				pending--
+			case <-cancelled:
+				return
+			case <-timer.C:
+				return
+			}
 		}
-		timer.Stop()
-		cancelled = nil
-		stdout.Close()
-		stderr.Close()
+	}
+	reap := func() {
+		cmd.Wait()
+		if !reapDescendants() {
+			obs.cleanupFailed = true
+		}
+	}
+
+	leader := cmd.Process
+	exited := make(chan error, 1)
+	go func() { exited <- waitForExit(leader.Pid) }()
+	var cause error
+	select {
+	case <-ctx.Done():
+		// Stop the tree, including adopted helpers, before allowing time
+		// for the readers to collect the last buffered bytes.
+		cause = ctx.Err()
+		unix.Kill(-leader.Pid, unix.SIGKILL)
+		leader.Kill() // The leader may have changed groups.
+		obs.cleanupFailed = <-exited != nil
+		reap()
+		waitForOutput(nil)
+	case err := <-exited:
+		if err != nil {
+			// Without a confirmed child we cannot safely signal a numeric group.
+			leader.Kill()
+			obs.cleanupFailed = true
+		} else {
+			waitForOutput(ctx.Done())
+		}
+		// Cancellation and the last drain may be ready together. Stop the
+		// group before releasing its ID, even if the drain won the select.
+		cause = ctx.Err()
+		if err == nil && (cause != nil || pending > 0) {
+			unix.Kill(-leader.Pid, unix.SIGKILL)
+		}
+		reap()
+	}
+	obs.outputFailed = obs.outputFailed || pending > 0
+	stdout.Close()
+	stderr.Close()
+	for ; pending > 0; pending-- {
+		<-done
+	}
+	return cause
+}
+
+// Observe exit without reaping. Until Cmd.Wait, the leader's PID stays
+// reserved so a signal to the original group cannot target a recycled ID.
+func waitForExit(pid int) error {
+	var info unix.Siginfo
+	for {
+		err := unix.Waitid(unix.P_PID, pid, &info, unix.WEXITED|unix.WNOWAIT, nil)
+		if err != unix.EINTR {
+			return err
+		}
 	}
 }
 
@@ -153,7 +203,12 @@ func reapDescendants() bool {
 		for _, file := range files {
 			data, _ := os.ReadFile(file)
 			for _, field := range strings.Fields(string(data)) {
-				if child, err := strconv.Atoi(field); err == nil && child > 0 {
+				if child, err := strconv.Atoi(field); err == nil && child > 1 {
+					// An adopted helper may lead a separate group. Stop that
+					// group together, never a group the helper merely joined.
+					if group, err := unix.Getpgid(child); err == nil && group == child {
+						unix.Kill(-group, unix.SIGKILL)
+					}
 					unix.Kill(child, unix.SIGKILL)
 				}
 			}
