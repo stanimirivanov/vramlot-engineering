@@ -57,12 +57,7 @@ func LoadPlan(explicitRoot string) (*Plan, error) {
 		if !errors.As(err, &syntax) {
 			return nil, fmt.Errorf("%s: invalid TOML", path)
 		}
-		// The decoder miscounts lines at an unfinished escape and columns at
-		// line starts. Its byte offset starts after the UTF-8 byte order mark.
-		source = strings.TrimPrefix(source, "\uFEFF")
-		offset := min(max(syntax.Position.Start, 0), len(source))
-		line := 1 + strings.Count(source[:offset], "\n")
-		return nil, fmt.Errorf("%s:%d: invalid TOML", path, line)
+		return nil, fmt.Errorf("%s:%d: invalid TOML", path, tomlErrorLine(source, syntax.Position))
 	}
 	// Match field names exactly. Deeper keys belong to malformed values,
 	// so leave them to the type checks and keep them out of diagnostics.
@@ -92,6 +87,38 @@ func LoadPlan(explicitRoot string) (*Plan, error) {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	return plan, nil
+}
+
+func tomlErrorLine(source string, pos toml.Position) int {
+	// Decoder offsets exclude the byte order mark. The error can occur
+	// several lines after the start of a multiline string.
+	source = strings.TrimPrefix(source, "\uFEFF")
+	start := min(max(pos.Start, 0), len(source))
+	end := start + min(max(pos.Len, 0), len(source)-start)
+	span := source[start:end]
+	firstLine := 1 + strings.Count(source[:start], "\n")
+	lastLine := firstLine + strings.Count(strings.TrimSuffix(span, "\n"), "\n")
+	// An incomplete escape can put the reported line just before the token
+	// at EOF or just after it when the decoder consumes a newline.
+	line := min(max(pos.Line, firstLine), lastLine)
+
+	// Some invalid escapes (e.g. surrogate code points) are rejected only
+	// after the closing quotes. Recheck earlier lines with the same decoder,
+	// preserving the newline so a valid line continuation stays valid.
+	if !strings.HasSuffix(source[:start], `"""`) || !strings.HasPrefix(source[end:], `"""`) {
+		return line
+	}
+	for n := firstLine; n < line; n++ {
+		part, rest, _ := strings.Cut(span, "\n")
+		span = rest
+		if !strings.Contains(part, `\`) {
+			continue
+		}
+		if _, err := toml.Decode(`v="""`+part+"\n"+`"""`, &struct{}{}); err != nil {
+			return n
+		}
+	}
+	return line
 }
 
 func decodeChecks(meta *toml.MetaData, raw toml.Primitive) ([]Check, error) {

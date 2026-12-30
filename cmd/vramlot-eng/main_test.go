@@ -190,6 +190,29 @@ command = ["full  test"]
 			line        int
 		}{
 			{"first column", "schema=1\n[[checks]]\nid='a'\ncommand=['x']\n@\n", 5},
+			{"invalid escape in multiline argument", `schema=1
+[[checks]]
+id="unit"
+command=["tool", """hello
+private\q
+"""]
+`, 5},
+			{"multiline argument with BOM and CRLF", "\uFEFFschema=1\r\n[[checks]]\r\nid='a'\r\n" +
+				"command=['tool', \"\"\"first\r\nsecond\r\nprivate\\w\"\"\"]", 6},
+			{"short Unicode escape before newline", `schema=1
+[[checks]]
+id="unit"
+command=["tool", """first
+private\u12
+"""]
+`, 5},
+			{"invalid Unicode scalar before closing line", `schema=1
+[[checks]]
+id="unit"
+command=["tool", """literal \\uD800\
+private\uD800
+last"""]
+`, 5},
 			{"unfinished escape", `schema="private\`, 1},
 			{"unfinished escape on last line", "schema=1\n[[checks]]\nid='a'\n" + `command=["private\`, 4},
 			{"UTF-8 byte order mark", "\uFEFFschema=1\r\n@\r\n", 2},
