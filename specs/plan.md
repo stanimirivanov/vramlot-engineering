@@ -31,7 +31,7 @@ Both plans should name the same consumer directory and one check, `unit`, with e
 
 | Executable version | Manifest `schema` | JSON result `schemaVersion` | Available operations |
 |---|---|---|---|
-| `dev` | 1 | 1 | `plan`, [`check ID` and `verify`](execution.md) |
+| `dev` | 1 | 1 | `plan`, [`doctor` and `bootstrap`](provider.md), [`check ID` and `verify`](execution.md) |
 | `dev` | No manifest required | 1 | `--help`, `--version` |
 
 These versions evolve independently. This build rejects other manifest versions, including experimental schema 2. A local `dev` build has no release pin. See the [compatibility rules](../docs/engineering-architecture.md#compatibility-and-trust) before changing any version.
@@ -55,6 +55,8 @@ Two optional fields control [local execution](execution.md#select-checks). Earli
 - `after` names the immediately preceding check by exact ID. That check must pass in the same run for this check to start. This rule cannot reorder the plan or link non-adjacent checks.
 
 For [named test evidence](tests.md), specify `testSource` and a nonempty `requiredTests` array together. Inspection validates the command shape and lists the public source and names without running the reporter.
+
+Use the optional [provider selection](provider.md#declare-a-dependency) and `requiresProvider` boolean for checks that need an identified local provider. Upgrade the CLI before adopting these keys. Earlier builds reject them. Both `doctor` and `bootstrap` accept `--root` and `--format`. Only `bootstrap` accepts `--from FILE`.
 
 Human plans quote the root path, check IDs and executable names separately so spaces and line breaks stay unambiguous. Inspection reports argument counts and omits argument values. Keep secrets out of the declaration.
 

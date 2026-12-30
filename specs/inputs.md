@@ -50,12 +50,13 @@ After global setup, `check` and `verify` attach the following observations to th
 | `inputs.planSHA256` | Full validated schema and ordered checks with defaults applied. The digest covers literal arguments, including empty ones. Reports omit argument values. |
 | `inputs.sourceSHA256`, `inputs.files` | Digest of the working tree and number of regular files. An incomplete walk supplies no source digest. |
 | `inputs.git`, `checks[].tool` | Resolved executable path, SHA-256 of its bytes and, for Git, Go and Node, the reported version. A blocked check has no tool observation. |
+| `inputs.provider` | [Declared selection and initial observation](provider.md#diagnose-and-recover) when a selected check requires the provider. |
 | `inputs.harnessFailure` | True when a metadata probe encounters a harness setup failure. The reason is in `issues`. |
 | `inputs.issues` | Reasons the evidence cannot establish a stable run. An empty list is omitted. |
 
 To reproduce the source digest, visit each directory in depth-first order with names sorted by bytes. Skip the root itself. Hash one line per entry using Go's `fmt` format `%q %04o %s\n` with the root-relative path, permission bits and either the file digest or `dir`. A deleted file drops out of the next walk. Timestamps, ownership and the staging state do not enter the digest.
 
-For the plan digest use Go's `encoding/json.Marshal` on the following shape, with these field names and order, no extra whitespace or trailing newline. Checks with [named tests](tests.md) append `TestSource` and `RequiredTests` in that order after `TimeoutMS`. This example corresponds to the baseline above.
+For the plan digest use Go's `encoding/json.Marshal` on the following shape, with these field names and order, no extra whitespace or trailing newline. Checks with [named tests](tests.md) append `TestSource` and `RequiredTests` in that order after `TimeoutMS`. Provider-dependent checks append `RequiresProvider` only when true. A declared `Provider` follows `Checks` with keys `version`, `target`, `path` and `sha256` in order. This example corresponds to the baseline above.
 
 ```json
 {"Schema":1,"Checks":[{"ID":"unit","Command":["/bin/true"],"After":"","TimeoutMS":60000}]}

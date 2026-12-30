@@ -21,16 +21,18 @@ type Plan struct {
 	Root           string
 	Schema         int
 	Checks         []Check
+	Provider       *ProviderPin
 	manifestSHA256 string
 }
 
 type Check struct {
-	ID            string
-	Command       []string
-	After         string
-	TimeoutMS     int
-	TestSource    string   `json:",omitempty"`
-	RequiredTests []string `json:",omitempty"`
+	ID               string
+	Command          []string
+	After            string
+	TimeoutMS        int
+	TestSource       string   `json:",omitempty"`
+	RequiredTests    []string `json:",omitempty"`
+	RequiresProvider bool     `json:",omitempty"`
 }
 
 func LoadPlan(explicitRoot string) (*Plan, error) {
@@ -69,11 +71,15 @@ func LoadPlan(explicitRoot string) (*Plan, error) {
 	// so leave them to the type checks and keep them out of diagnostics.
 	for _, key := range meta.Keys() {
 		field := key[:1]
+		if key[0] == "provider" {
+			field = key
+		}
 		if key[0] == "checks" && len(key) > 1 {
 			field = key[:2]
 		}
 		switch field.String() {
-		case "schema", "checks", "checks.id", "checks.command", "checks.after", "checks.timeoutMs", "checks.testSource", "checks.requiredTests":
+		case "schema", "checks", "checks.id", "checks.command", "checks.after", "checks.timeoutMs", "checks.testSource", "checks.requiredTests", "checks.requiresProvider",
+			"provider", "provider.version", "provider.target", "provider.path", "provider.sha256":
 		default:
 			return nil, fmt.Errorf("%s: unknown field %q", path, field.String())
 		}
@@ -84,6 +90,12 @@ func LoadPlan(explicitRoot string) (*Plan, error) {
 	}
 	if err := meta.PrimitiveDecode(fields["schema"], &plan.Schema); err != nil {
 		return nil, fmt.Errorf("%s: schema must be an integer", path)
+	}
+	if meta.IsDefined("provider") {
+		plan.Provider = &ProviderPin{}
+		if err := meta.PrimitiveDecode(fields["provider"], plan.Provider); err != nil {
+			return nil, fmt.Errorf("%s: provider must be a table of strings", path)
+		}
 	}
 	plan.Checks, err = decodeChecks(&meta, fields["checks"])
 	if err != nil {
@@ -135,12 +147,13 @@ func decodeChecks(meta *toml.MetaData, raw toml.Primitive) ([]Check, error) {
 	checks := make([]Check, len(entries))
 	for i, entry := range entries {
 		var fields struct {
-			ID            toml.Primitive  `toml:"id"`
-			Command       toml.Primitive  `toml:"command"`
-			After         *toml.Primitive `toml:"after"`
-			TimeoutMS     *toml.Primitive `toml:"timeoutMs"`
-			TestSource    *toml.Primitive `toml:"testSource"`
-			RequiredTests *toml.Primitive `toml:"requiredTests"`
+			ID               toml.Primitive  `toml:"id"`
+			Command          toml.Primitive  `toml:"command"`
+			After            *toml.Primitive `toml:"after"`
+			TimeoutMS        *toml.Primitive `toml:"timeoutMs"`
+			TestSource       *toml.Primitive `toml:"testSource"`
+			RequiredTests    *toml.Primitive `toml:"requiredTests"`
+			RequiresProvider *toml.Primitive `toml:"requiresProvider"`
 		}
 		if err := meta.PrimitiveDecode(entry, &fields); err != nil {
 			return nil, fmt.Errorf("check %d must be a table", i+1)
@@ -158,6 +171,9 @@ func decodeChecks(meta *toml.MetaData, raw toml.Primitive) ([]Check, error) {
 				len(checks[i].RequiredTests) == 0 {
 				return nil, fmt.Errorf("check %d: declare testSource and a nonempty requiredTests string array together", i+1)
 			}
+		}
+		if fields.RequiresProvider != nil && meta.PrimitiveDecode(*fields.RequiresProvider, &checks[i].RequiresProvider) != nil {
+			return nil, fmt.Errorf("check %d: requiresProvider must be a boolean", i+1)
 		}
 		if fields.After != nil {
 			if err := meta.PrimitiveDecode(*fields.After, &checks[i].After); err != nil || checks[i].After == "" {

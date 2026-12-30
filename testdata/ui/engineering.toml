@@ -1,5 +1,11 @@
 schema = 1
 
+[provider]
+version = "v0.1.0-fixture.1"
+target = "linux/amd64"
+path = ".vramlot/provider-v1"
+sha256 = "426fe2ba28a3ef19f34a5f777042189b9a65a27a58235e206d3cee9e643f0bb6"
+
 [[checks]]
 id = "syntax"
 command = ["node", "--check", "client.mjs"]

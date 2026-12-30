@@ -16,6 +16,7 @@ To work on an issue, follow the [contributor guide](CONTRIBUTING.md) from scope 
 | Why did passing checks return exit 3? | [Check the inputs](specs/inputs.md) and [reproduce the four local results](specs/inputs.md#reproduce-the-four-local-results) |
 | Did Node run the required tests? | [Try the UI fixture and compare runner entries](specs/tests.md) |
 | Did Go run the test in the required package? | [Verify the standalone provider](specs/tests.md#try-the-go-provider) |
+| Is the UI’s provider installed and does it match the pin? | [Diagnose and prepare the selected executable](specs/provider.md) |
 | Who owns a change to the UI, platform or verification rules? | [Ownership and handoffs](docs/engineering-architecture.md#ownership) and [ADR-001 on independent consumers](docs/decisions/001-keep-consumers-independent.md) |
 | Which decisions are accepted, and how can they change? | [Decision register](docs/README.md) |
 | What did the experiments demonstrate? | [Evidence and limits](docs/evidence.md) |

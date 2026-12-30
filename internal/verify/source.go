@@ -20,14 +20,15 @@ import (
 // Inputs describes the checkout at the start of execution. A partial
 // observation still explains what was known when a check ran.
 type Inputs struct {
-	Git            *Tool    `json:"git,omitempty"`
-	Revision       string   `json:"revision,omitempty"`
-	ManifestSHA256 string   `json:"manifestSHA256"`
-	PlanSHA256     string   `json:"planSHA256"`
-	SourceSHA256   string   `json:"sourceSHA256,omitempty"`
-	Files          int      `json:"files"`
-	HarnessFailure bool     `json:"harnessFailure,omitempty"`
-	Issues         []string `json:"issues,omitempty"`
+	Provider       *ProviderState `json:"provider,omitempty"`
+	Git            *Tool          `json:"git,omitempty"`
+	Revision       string         `json:"revision,omitempty"`
+	ManifestSHA256 string         `json:"manifestSHA256"`
+	PlanSHA256     string         `json:"planSHA256"`
+	SourceSHA256   string         `json:"sourceSHA256,omitempty"`
+	Files          int            `json:"files"`
+	HarnessFailure bool           `json:"harnessFailure,omitempty"`
+	Issues         []string       `json:"issues,omitempty"`
 }
 
 func digest(b []byte) string { return fmt.Sprintf("%x", sha256.Sum256(b)) }
@@ -36,9 +37,10 @@ func (p *Plan) observe(ctx context.Context) *Inputs {
 	// Hash the normalized plan including literal arguments, without
 	// publishing the arguments or conflating them with the root path.
 	plan, _ := json.Marshal(struct {
-		Schema int
-		Checks []Check
-	}{p.Schema, p.Checks})
+		Schema   int
+		Checks   []Check
+		Provider *ProviderPin `json:",omitempty"`
+	}{p.Schema, p.Checks, p.Provider})
 	in := &Inputs{PlanSHA256: digest(plan), ManifestSHA256: p.manifestSHA256}
 	var err error
 	in.Git, err = in.identify(ctx, exec.Command("git"))
@@ -197,6 +199,12 @@ func (p *Plan) source(ctx context.Context) (string, int, error) {
 }
 
 func fileDigest(ctx context.Context, path string, buf []byte) (string, error) {
+	return copyAndDigest(ctx, path, buf, io.Discard)
+}
+
+// Hash exactly the bytes copied. The same size and cancellation checks
+// apply to input observations and explicit preparation of a provider.
+func copyAndDigest(ctx context.Context, path string, buf []byte, dst io.Writer) (string, error) {
 	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return "", err
@@ -216,6 +224,9 @@ func fileDigest(ctx context.Context, path string, buf []byte) (string, error) {
 		size += int64(n)
 		if size > info.Size() {
 			return "", errors.New("file grew during hashing")
+		}
+		if _, writeErr := dst.Write(buf[:n]); writeErr != nil {
+			return "", writeErr
 		}
 		h.Write(buf[:n])
 		if err == io.EOF {

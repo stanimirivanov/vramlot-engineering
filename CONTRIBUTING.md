@@ -54,6 +54,8 @@ The [named test regressions](specs/tests.md) require Node.js with `--test-isolat
 
 Run `go test -count=1 -run TestGoProvider ./cmd/vramlot-eng` to exercise the [provider](specs/tests.md#try-the-go-provider) through the installed CLI. The provider has its own Go module. Run its native checks from `testdata/platform`.
 
+Run `go test -count=1 -run TestProvider ./cmd/vramlot-eng` for [provider preparation](specs/provider.md). The tests use temporary executable fixtures and require Node to launch a child process. The sample artifact recipe separately identifies the Go version used for its digest.
+
 The installed CLI tests for setup failures use `strace` to deny root entry, child cleanup setup and metadata pipe creation in separate runs. They require permission to trace a child process and skip if `strace` is absent. Run `go test -count=1 -v -run 'TestExecution/global_setup_failure|TestInputs/metadata_pipe' ./cmd/vramlot-eng` to confirm the cases ran.
 
 For a documentation change, follow the affected links and headings from the README, try the reader’s task and compare the result with each acceptance criterion.
