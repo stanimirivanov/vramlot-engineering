@@ -2,7 +2,7 @@
 
 This repository defines how Vramlot repositories verify a change and share evidence for review. Each consumer owns its native build, tests and product assertions. Engineering owns the common execution rules and the way an independent reviewer checks completeness.
 
-**Current state** — Engineering Foundation begins with the design and decision records. There is no supported executable, installation procedure or CI gate yet. The commands in the architecture describe intended behavior.
+**Current state** — The design, decisions and [verification specification](specs/verification.md) describe intended behavior. There is no supported executable, installation procedure or CI gate yet.
 
 ## Start here
 
@@ -10,7 +10,7 @@ To work on an issue, follow the [contributor guide](CONTRIBUTING.md) from scope 
 
 | Question | Read |
 |---|---|
-| What does a successful run establish? | [Architecture and worked examples](docs/engineering-architecture.md#how-acceptance-works) |
+| Can a 2/2 pass leave a required check open? | [Completeness rule](specs/verification.md#decide-whether-evidence-is-complete) and [review exercises](testdata/acceptance/cases.md) |
 | Who owns a change to the UI, platform or verification rules? | [Ownership and handoffs](docs/engineering-architecture.md#ownership) and [ADR-001 on independent consumers](docs/decisions/001-keep-consumers-independent.md) |
 | Which decisions are accepted, and how can they change? | [Decision register](docs/README.md) |
 | What did the experiments demonstrate? | [Evidence and limits](docs/evidence.md) |

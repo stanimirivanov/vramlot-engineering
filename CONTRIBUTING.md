@@ -13,7 +13,7 @@ git ls-files -- specs/
 ```
 
 1. Read the issue’s scope, blockers, acceptance criteria and verification steps. Name the outcome and the work you will leave untouched. Use the [ownership table](docs/engineering-architecture.md#ownership) to check which repository owns each part. If a dependency is open, identify what can proceed independently.
-2. Look for the capability’s accepted behavior and examples under `specs/`. This checkout has no verification specification yet. If the file list is empty or no specification covers the change, record the gap. The [architecture](docs/engineering-architecture.md) describes the design. The [decision register](docs/README.md) identifies accepted constraints.
+2. Look under `specs/` for the capability and check its approval status. For verification, start with the [completeness rule and proposed inventory](specs/verification.md). Record any missing requirement or pending decision. The [architecture](docs/engineering-architecture.md) describes the design. The [decision register](docs/README.md) identifies accepted constraints.
 3. For routine work, use the issue and direct evidence. If a change needs a new behavior decision or would weaken a requirement, take that question to the Vramlot owner before implementing the affected part. Continue independent work within scope.
 
 For example, an issue to explain a focused pass can be verified against the [worked examples](docs/engineering-architecture.md#how-acceptance-works). Changing which checks count as complete would require a separate decision.
