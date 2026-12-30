@@ -6,6 +6,8 @@ This repository defines how Vramlot repositories verify a change and share evide
 
 ## Start here
 
+To work on an issue, follow the [contributor guide](CONTRIBUTING.md) from scope through review. Agents start with the [repository instructions](AGENTS.md). Both use the same local checks and review process.
+
 | Question | Read |
 |---|---|
 | What does a successful run establish? | [Architecture and worked examples](docs/engineering-architecture.md#how-acceptance-works) |

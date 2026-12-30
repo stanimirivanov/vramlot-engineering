@@ -1,0 +1,53 @@
+# Contributing to Vramlot Engineering
+
+Start with a clone of `stanimirivanov/vramlot-engineering`, Git and the issue text. You can inspect the checkout and run the local checks offline. Use GitHub to confirm current scope, dependencies and existing work before delivery.
+
+## Bound the change
+
+From the repository root, confirm the remote, branch and existing work, then list tracked specifications.
+
+```sh
+git remote -v
+git status --short --branch
+git ls-files -- specs/
+```
+
+1. Read the issue’s scope, blockers, acceptance criteria and verification steps. Name the outcome and the work you will leave untouched. Use the [ownership table](docs/engineering-architecture.md#ownership) to check which repository owns each part. If a dependency is open, identify what can proceed independently.
+2. Look for the capability’s accepted behavior and examples under `specs/`. This checkout has no verification specification yet. If the file list is empty or no specification covers the change, record the gap. The [architecture](docs/engineering-architecture.md) describes the design. The [decision register](docs/README.md) identifies accepted constraints.
+3. For routine work, use the issue and direct evidence. If a change needs a new behavior decision or would weaken a requirement, take that question to the Vramlot owner before implementing the affected part. Continue independent work within scope.
+
+For example, an issue to explain a focused pass can be verified against the [worked examples](docs/engineering-architecture.md#how-acceptance-works). Changing which checks count as complete would require a separate decision.
+
+## Work on the issue
+
+For planning or review, return findings. A request to implement an issue authorizes scoped edits, checks, commits, a branch push and a pull request unless the requester sets narrower limits.
+
+Check for an existing branch or PR first. For revisions, continue that branch. For new work, run `git fetch origin main`, switch to `main` and update it with `git merge --ff-only origin/main`. Branch from the verified tip as `feature/issue-N` or `fix/issue-N`. Replace `N` with the issue number. Preserve existing changes and stage only files belonging to the issue.
+
+## Check the change
+
+The [current checkout](README.md) contains documentation. The planned `vramlot-eng` commands are unavailable. For a documentation change, follow the affected links and headings from the README, try the reader’s task and compare the result with each acceptance criterion.
+
+Review the staged content and check whitespace before committing.
+
+```sh
+git diff --cached
+git diff --cached --check
+```
+
+After committing, inspect the complete change against the fetched base and identify the revision you tested.
+
+```sh
+git diff origin/main...HEAD
+git diff --check origin/main...HEAD
+git status --short --branch
+git rev-parse HEAD
+```
+
+Account for any remaining local files. When verifying clean-checkout behavior, repeat the reader’s task at the submitted commit without untracked files or neighboring repositories. Record any check you could not run.
+
+## Hand off for review
+
+Use `[#N] <summary>` for commit and PR titles. Target `main` and start the PR body with `Closes #N`. Include the revision, scope, an observation for each acceptance criterion, checks run, omissions, remaining risks and recovery steps where relevant.
+
+Request independent review for substantive changes. The reviewer checks the issue, complete diff and evidence against the accepted requirements. The Vramlot owner decides exceptions and final acceptance. Stop at review. Merge, release and deployment require explicit authorization.
