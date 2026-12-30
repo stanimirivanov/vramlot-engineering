@@ -16,7 +16,8 @@ import (
 	"github.com/stanimirivanov/vramlot-engineering/internal/verify"
 )
 
-const version = "dev"
+var version = "dev"
+
 const resultSchema = 1
 
 const usage = `Usage:

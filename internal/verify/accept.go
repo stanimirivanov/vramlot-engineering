@@ -10,6 +10,8 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"github.com/stanimirivanov/vramlot-engineering/internal/recordjson"
 )
 
 // Verdict retains the independently observed process exit even if the
@@ -61,7 +63,7 @@ func Accept(ctx context.Context, root, review, version string, schema int, trial
 		return v.block("authority", "select a review directory outside the submission")
 	}
 	var run observedRun
-	if !readReviewJSON(filepath.Join(dir, "observation.json"), &run) || run.SchemaVersion != 1 {
+	if !recordjson.Read(filepath.Join(dir, "observation.json"), &run, false) || run.SchemaVersion != 1 {
 		return v.block("observation", "missing or malformed controller observation")
 	}
 	v.LocalExit, v.Revision, v.Executor, v.Consumer = run.ExitCode, run.Revision, run.Executor, run.Consumer
@@ -76,7 +78,7 @@ func Accept(ctx context.Context, root, review, version string, schema int, trial
 	}
 	v.Evaluator = &Tool{Path: self, Version: version, SHA256: digest(bytes)}
 	var a authority
-	if !readReviewJSON(filepath.Join(dir, "authority.json"), &a) || a.SchemaVersion != 1 || a.Consumer == "" ||
+	if !recordjson.Read(filepath.Join(dir, "authority.json"), &a, false) || a.SchemaVersion != 1 || a.Consumer == "" ||
 		a.Consumer != run.Consumer || strings.TrimSpace(a.Owner) == "" || a.BaselineRevision == "" {
 		return v.block("authority", "missing or incompatible external approval")
 	}
@@ -102,7 +104,7 @@ func Accept(ctx context.Context, root, review, version string, schema int, trial
 		return v.block("scope", "observer did not request full verification")
 	}
 	var r Report
-	if !readReviewJSON(filepath.Join(dir, "report.json"), &r) {
+	if !recordjson.Read(filepath.Join(dir, "report.json"), &r, true) {
 		return v.block("malformed", "missing or malformed execution report")
 	}
 	p, err := LoadPlan(root)

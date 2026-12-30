@@ -62,6 +62,8 @@ The installed CLI tests for setup failures use `strace` to deny root entry, chil
 
 For [independent acceptance](specs/acceptance.md), run `go test -count=1 -v -run TestAcceptance ./cmd/vramlot-eng`. Preserve the separation between the submission and the reviewer’s expectations.
 
+For [release recovery](specs/release.md), run `go test -count=1 -v ./cmd/vramlot-package` with Git and GNU tar. Repeat the installed CLI controls against the unpacked executable and compare a second clean build.
+
 For a documentation change, follow the affected links and headings from the README, try the reader’s task and compare the result with each acceptance criterion.
 
 Review the staged content and check whitespace before committing.

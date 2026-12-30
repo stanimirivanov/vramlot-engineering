@@ -1,4 +1,5 @@
-package verify
+// Package recordjson reads release and review records without ambiguous keys.
+package recordjson
 
 import (
 	"bytes"
@@ -10,7 +11,7 @@ import (
 
 // A successful result contains zeros (including the process exit). A
 // missing field must never acquire a passing value from Go's zero value.
-func readReviewJSON(path string, value any) bool {
+func Read(path string, value any, allowExtra bool) bool {
 	info, err := os.Lstat(path)
 	if err != nil || !info.Mode().IsRegular() || info.Size() > 8<<20 {
 		return false
@@ -20,7 +21,7 @@ func readReviewJSON(path string, value any) bool {
 		return false
 	}
 	dec := json.NewDecoder(bytes.NewReader(data))
-	if _, report := value.(*Report); !report {
+	if !allowExtra {
 		dec.DisallowUnknownFields()
 	}
 	if dec.Decode(value) != nil {

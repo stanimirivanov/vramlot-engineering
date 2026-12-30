@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"os"
 	"os/exec"
@@ -98,8 +99,24 @@ func consumerRoot(t *testing.T) string {
 	return root
 }
 
+var (
+	packagePath    = flag.String("package-path", "", "absolute path of the unpacked CLI to test")
+	packageSHA     = flag.String("package-sha256", "", "independently expected executable digest")
+	packageVersion = flag.String("package-version", "dev", "expected CLI version")
+)
+
 func installCLI(t *testing.T) string {
 	t.Helper()
+	if *packagePath != "" || *packageSHA != "" || *packageVersion != "dev" {
+		if !filepath.IsAbs(*packagePath) || *packageVersion == "dev" || executableIdentity(t, *packagePath)["sha256"] != *packageSHA {
+			t.Fatal("expected absolute package path, matching SHA-256 and release version")
+		}
+		out, _ := invoke(t, *packagePath, t.TempDir(), 0, "--version", "--format=json")
+		if decode(t, out).EngineeringVersion != *packageVersion {
+			t.Fatal("unexpected package version")
+		}
+		return *packagePath
+	}
 	bin := t.TempDir()
 	install := exec.Command("go", "install", ".")
 	install.Env = append(os.Environ(), "GOBIN="+bin)

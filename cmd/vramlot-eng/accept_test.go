@@ -83,8 +83,8 @@ func prepareReview(t *testing.T, cli, consumer string) *reviewCase {
 	baseline := readFixture(t, root, "engineering.toml")
 	manifest(t, dir, baseline)
 	executor := executableIdentity(t, cli)
-	executor["version"] = "dev"
-	pin := object{"version": "dev", "target": "linux/amd64", "sha256": executor["sha256"]}
+	executor["version"] = *packageVersion
+	pin := object{"version": *packageVersion, "target": "linux/amd64", "sha256": executor["sha256"]}
 	rev := git(t, root, "rev-parse", "HEAD")
 	ref := readFixture(t, "../../testdata/acceptance", "expected.md")
 	approval := object{
