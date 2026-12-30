@@ -34,9 +34,9 @@ func (p buildPin) check(t *testing.T, path string) {
 }
 
 var (
-	initial  = buildPin{"v0.1.0", executorRevision, "2e33c8335e02a0c7421ad65cc157e470b00bb5bb46f86da93afeb53826cdc5f2"}
-	previous = buildPin{"v0.1.1-review.1", baselineRevision, "cdbd1cc79c78b5ce25934ef1c09c3293167a7f8176b2ccb4a487bf62c7e9a83c"}
-	proposal = buildPin{"v0.2.0", executorRevision, "c02352088fa0a6b3d47bbd1fddf579035af3ad517dbcc0120eada00db6252a4f"}
+	approvedExecutor = buildPin{"v0.1.0", executorRevision, "2e33c8335e02a0c7421ad65cc157e470b00bb5bb46f86da93afeb53826cdc5f2"}
+	trustedEvaluator = buildPin{"v0.1.1-review.1", baselineRevision, "cdbd1cc79c78b5ce25934ef1c09c3293167a7f8176b2ccb4a487bf62c7e9a83c"}
+	proposedExecutor = buildPin{"v0.2.0", executorRevision, "c02352088fa0a6b3d47bbd1fddf579035af3ad517dbcc0120eada00db6252a4f"}
 )
 
 func TestCleanRunner(t *testing.T) {
@@ -63,7 +63,7 @@ func TestCleanRunner(t *testing.T) {
 	c := newController(t, dir)
 	for _, consumer := range []string{"platform", "ui"} {
 		t.Run(consumer, func(t *testing.T) {
-			run := c.prepare(t, consumer, consumer, initial)
+			run := c.prepare(t, consumer, consumer, approvedExecutor)
 			run.execute(t, 0)
 			run.decide(t, "complete")
 		})
@@ -106,7 +106,7 @@ func (p buildPin) build(t *testing.T, dir string) string {
 func newController(t *testing.T, dir string) *controller {
 	t.Helper()
 	c := &controller{evidence: dir, baseline: checkoutRevision(t, baselineRevision), source: checkoutRevision(t, executorRevision), store: t.TempDir()}
-	c.evaluator = previous.build(t, c.baseline)
+	c.evaluator = trustedEvaluator.build(t, c.baseline)
 	c.provider = compileFixture(t, filepath.Join(c.baseline, "testdata/platform"), ".")
 	c.submitted = os.Getenv("VRAMLOT_SUBMISSION")
 	if len(c.submitted) != 40 || git(t, "../..", "rev-parse", "--verify", "--end-of-options", c.submitted+"^{commit}") != c.submitted {
@@ -163,11 +163,12 @@ func (c *controller) prepare(t *testing.T, name, consumer string, pin buildPin) 
 	}
 	baseline := readFixture(t, filepath.Join(c.baseline, "testdata", consumer), "engineering.toml")
 	manifest(t, dir, baseline)
-	if pin != initial {
-		writeConsumerPin(t, root, pin.version()+" "+publicTarget+" "+pin.digest+"\n")
+	encoded := pin.version() + " " + publicTarget + " " + pin.digest + "\n"
+	if pin != approvedExecutor {
+		writeConsumerPin(t, root, encoded)
 	}
 	external := filepath.Join(dir, "reviewed.pin")
-	save(t, dir, "reviewed.pin", pin.version()+" "+publicTarget+" "+pin.digest+"\n")
+	save(t, dir, "reviewed.pin", encoded)
 	artifact := pin.build(t, c.source)
 	path, _ := invoke(t, filepath.Join(c.baseline, "tools/eng"), dir, 0, root, c.store, external, "acquire", "file://"+artifact)
 	path = strings.TrimSpace(path)
@@ -179,14 +180,14 @@ func (c *controller) prepare(t *testing.T, name, consumer string, pin buildPin) 
 		if readFixture(t, root, "engineering.toml") != baseline {
 			t.Fatal("prepare the approved provider before changing the plan")
 		}
-		previous.check(t, c.evaluator)
+		trustedEvaluator.check(t, c.evaluator)
 		invoke(t, c.evaluator, root, 0, "bootstrap", "--from", c.provider)
 	}
 	ref := readFixture(t, filepath.Join(c.baseline, "testdata/acceptance"), "expected.md")
 	authority := object{
 		"schemaVersion": 1, "consumer": consumer, "owner": "fixture owner", "baselineRevision": baselineRevision, "inventorySHA256": providerDigest(baseline),
-		"executor": initial.selection(), "evaluator": previous.selection(),
-		"qualification": object{"kind": "reviewedReference", "reviewer": "fixture reviewer", "revision": baselineRevision, "referenceSHA256": providerDigest(ref), "candidateSHA256": previous.digest,
+		"executor": approvedExecutor.selection(), "evaluator": trustedEvaluator.selection(),
+		"qualification": object{"kind": "reviewedReference", "reviewer": "fixture reviewer", "revision": baselineRevision, "referenceSHA256": providerDigest(ref), "candidateSHA256": trustedEvaluator.digest,
 			"comparisons": object{"UI": "complete", "Omission": "missing-check", "Command": "command", "Replay": "revision"}},
 	}
 	executor := executableIdentity(t, path)
@@ -232,7 +233,7 @@ func (r *runnerCase) execute(t *testing.T, code int) {
 	if err := probe.Run(); err != nil {
 		t.Fatalf("isolation check: %v", err)
 	}
-	previous.check(t, r.evaluator)
+	trustedEvaluator.check(t, r.evaluator)
 	obs, _ := invoke(t, r.evaluator, r.dir, 0, "observe", "--root", r.root, "--format=json")
 	r.observation["snapshot"] = readObject(t, obs)["snapshot"]
 	r.observation["revision"] = git(t, r.root, "rev-parse", "HEAD")
@@ -248,7 +249,7 @@ func (r *runnerCase) decide(t *testing.T, reason string) {
 	t.Helper()
 	writeDocument(t, r.dir, "authority.json", r.authority)
 	writeDocument(t, r.dir, "observation.json", r.observation)
-	previous.check(t, r.evaluator)
+	trustedEvaluator.check(t, r.evaluator)
 	cmd := exec.CommandContext(t.Context(), r.evaluator, "accept", "--root", r.root, "--review", r.dir, "--format=json")
 	cmd.Dir = r.dir
 	code := 3
@@ -265,7 +266,7 @@ func (r *runnerCase) decide(t *testing.T, reason string) {
 
 func (c *controller) controls(t *testing.T) {
 	t.Run("omission", func(t *testing.T) {
-		r := c.prepare(t, "omission", "ui", initial)
+		r := c.prepare(t, "omission", "ui", approvedExecutor)
 		plan, _, ok := strings.Cut(readFixture(t, r.root, "engineering.toml"), "[[checks]]\nid = \"integration\"")
 		if !ok {
 			t.Fatal("missing integration control")
@@ -286,11 +287,11 @@ func (c *controller) controls(t *testing.T) {
 		r.decide(t, "missing-check")
 	})
 	t.Run("interruption", func(t *testing.T) {
-		r := c.prepare(t, "interruption", "ui", initial)
+		r := c.prepare(t, "interruption", "ui", approvedExecutor)
 		manifest(t, r.root, `schema=1
 [[checks]]
 id="cancel"
-command=["/bin/sh","-c",'kill -INT "$PPID" && sleep 10']
+command=["node","-e",'process.kill(process.ppid, "SIGINT"); setTimeout(() => {}, 10000)']
 `)
 		commitConsumer(t, r.root)
 		r.execute(t, 130)
@@ -299,9 +300,9 @@ command=["/bin/sh","-c",'kill -INT "$PPID" && sleep 10']
 	// Each remaining control starts from a fresh full passing run.
 	for _, name := range []string{"replacement", "evaluator", "stale", "baseline", "evidence"} {
 		t.Run(name, func(t *testing.T) {
-			pin := initial
+			pin := approvedExecutor
 			if name == "replacement" {
-				pin = proposal
+				pin = proposedExecutor
 			}
 			r := c.prepare(t, name, "ui", pin)
 			r.execute(t, 0)
@@ -311,7 +312,7 @@ command=["/bin/sh","-c",'kill -INT "$PPID" && sleep 10']
 			case "evaluator":
 				// The requested checker is the candidate itself. The controller
 				// keeps running its own pinned evaluator, which rejects this.
-				r.authority["evaluator"] = initial.selection()
+				r.authority["evaluator"] = approvedExecutor.selection()
 				r.decide(t, "qualification")
 			case "stale":
 				commitConsumer(t, r.root)
