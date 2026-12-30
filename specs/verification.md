@@ -51,10 +51,10 @@ The consumer selects its executor and any required provider. The reviewer select
 | Role | Independent comparison |
 |---|---|
 | Executor | Compare its report, check outcomes and process exit with the reference’s local results. Include a passing run, a failing assertion and incomplete evidence. |
-| Evaluator | Compare its verdicts and reasons with the reference on complete evidence and on a submission that drops integration and supplies a weaker evaluator. |
+| Evaluator | Run the [four required cases](../testdata/acceptance/cases.md#what-ran) separately. Require a complete verdict for `UI` and a blocked verdict for each of `Omission`, `Command` and `Replay`. Compare each verdict and its reason with the independent reference, even when the submission supplies a weaker evaluator. |
 | Provider | Compare actual responses with independently established expectations for the selected provider contract. |
 
-A disagreement blocks qualification. Record origin, version, target, digest, tested revision and results. Obtain owner approval of that exact selection and change. A matching digest alone establishes only the identity of the bytes.
+A missing comparison or a disagreement blocks qualification. Record origin, version, target, digest, tested revision and results. Obtain owner approval of that exact selection and change. A matching digest alone establishes only the identity of the bytes.
 
 **Use the approved selection.** Verify the bytes before activation and again before execution. Invoke the exact resolved path. Missing, altered or unapproved selections block readiness. Preserve unexpected files and the previous working selection for explicit recovery. Never substitute another executable from `PATH`.
 

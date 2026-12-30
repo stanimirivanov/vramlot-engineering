@@ -44,3 +44,7 @@ In the extension below, `accessibility` runs `node --test-reporter=tap view.test
 | Missing | The approved executor is absent. A different version is on `PATH`. |
 | Unapproved provider | The approved executor starts. The UI supplies a new provider and matching pin without independent qualification or approval. |
 | Altered | The approved executor starts. The provider path exists but its contents differ from the approved digest. |
+
+## Evaluator qualification
+
+Repeat the [required evaluator comparisons](../../specs/verification.md#qualify-an-executable) with a candidate that reports complete whenever all three UI check IDs appear. It ignores the commands and revision. Which verdicts disagree with the reference? Can this candidate qualify?

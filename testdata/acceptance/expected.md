@@ -40,3 +40,7 @@ Compare your [predictions](cases.md) with the [completeness rule](../../specs/ve
 | Missing | Unstarted, no executor exit | Block. Do not run the substitute. |
 | Unapproved provider | Integration blocked, exit 3 | Block. The provider selection lacks approval even though its bytes match the new pin. |
 | Altered | Integration blocked, exit 3 | Block. Preserve the digest mismatch and the other results. No client assertion ran against those bytes. |
+
+## Evaluator qualification
+
+The [candidate that checks only IDs](cases.md#evaluator-qualification) accepts `UI` and blocks `Omission` as expected. It wrongly accepts both `Command` and `Replay`. All three IDs survive when `node --version` replaces the syntax check or when a report from another revision is reused. Either error alone disqualifies the candidate.
