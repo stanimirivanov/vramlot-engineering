@@ -97,9 +97,19 @@ func runCheck(parent context.Context, root string, c Check, cmd *exec.Cmd) obser
 	cmd.Dir = root
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	var obs observation
+	var output io.Writer = io.Discard
+	report := boundedOutput{limit: maxTestReport}
+	if len(c.RequiredTests) > 0 {
+		output = &report
+		// Node can accept a directory and silently run a different file.
+		// Preserve the native exit, but never attribute those tests to this file.
+		if info, err := os.Lstat(c.TestSource); err != nil || !info.Mode().IsRegular() {
+			obs.testGap = "expected a regular test source file"
+		}
+	}
 	// The check context retains the first cancellation cause. A later
 	// interrupt still determines the invocation exit and blocks future checks.
-	switch err := runWithOutput(ctx, cmd, &obs, io.Discard); err {
+	switch err := runWithOutput(ctx, cmd, &obs, output); err {
 	case context.DeadlineExceeded:
 		obs.timedOut = true
 	case context.Canceled:
@@ -112,6 +122,13 @@ func runCheck(parent context.Context, root string, c Check, cmd *exec.Cmd) obser
 			obs.exitCode = &code
 		} else {
 			obs.signal = int(state.Sys().(syscall.WaitStatus).Signal())
+		}
+	}
+	if len(c.RequiredTests) > 0 && obs.testGap == "" && obs.exitCode != nil && !obs.timedOut && !obs.interrupted {
+		if obs.stdoutBytes > maxTestReport {
+			obs.testGap = "test output exceeded the limit"
+		} else {
+			obs.tests, obs.testGap = c.readTests(report.String(), *obs.exitCode)
 		}
 	}
 	obs.durationMS = time.Since(start).Milliseconds()

@@ -45,11 +45,13 @@ type result struct {
 
 // Keep consumer arguments out of both output formats.
 type checkInfo struct {
-	ID            string `json:"id"`
-	Executable    string `json:"executable"`
-	ArgumentCount int    `json:"argumentCount"`
-	TimeoutMS     int    `json:"timeoutMs"`
-	After         string `json:"after,omitempty"`
+	TestSource    string   `json:"testSource,omitempty"`
+	RequiredTests []string `json:"requiredTests,omitempty"`
+	ID            string   `json:"id"`
+	Executable    string   `json:"executable"`
+	ArgumentCount int      `json:"argumentCount"`
+	TimeoutMS     int      `json:"timeoutMs"`
+	After         string   `json:"after,omitempty"`
 }
 
 func main() {
@@ -155,6 +157,7 @@ func execute(o options, parseErr error) result {
 			r.Plan = append(r.Plan, checkInfo{
 				ID: c.ID, Executable: c.Command[0], ArgumentCount: len(c.Command) - 1,
 				TimeoutMS: c.TimeoutMS, After: c.After,
+				TestSource: c.TestSource, RequiredTests: c.RequiredTests,
 			})
 		}
 		if o.command == "plan" {
@@ -257,6 +260,12 @@ func render(r result, asJSON bool, out, errOut io.Writer) error {
 			}
 			b.WriteByte('\n')
 			printTool(&b, "tool", c.Tool)
+			if tests := c.Tests; tests != nil {
+				fmt.Fprintf(&b, "    %q reported %d tests (%d passed, %d failed, %d skipped)\n", tests.Source, tests.Total, tests.Passed, tests.Failed, tests.Skipped)
+				for _, test := range tests.Results {
+					fmt.Fprintf(&b, "      %s  %q\n", test.Status, test.Name)
+				}
+			}
 		}
 		s := r.Summary
 		fmt.Fprintf(&b, "%d/%d passed, %d failed, %d incomplete, %d blocked, %d timed out, %d interrupted (exit %d)\n",
@@ -271,6 +280,9 @@ func render(r result, asJSON bool, out, errOut io.Writer) error {
 			fmt.Fprintf(&b, " after %q", c.After)
 		}
 		b.WriteByte('\n')
+		for _, name := range c.RequiredTests {
+			fmt.Fprintf(&b, "    require %q in %q\n", name, c.TestSource)
+		}
 	}
 	_, err := io.WriteString(out, b.String())
 	return err

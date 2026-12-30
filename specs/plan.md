@@ -54,6 +54,8 @@ Two optional fields control [local execution](execution.md#select-checks). Earli
 - `timeoutMs` is an integer from 1 to 60000 milliseconds. The default is 60000.
 - `after` names the immediately preceding check by exact ID. That check must pass in the same run for this check to start. This rule cannot reorder the plan or link non-adjacent checks.
 
+For [named test evidence](tests.md), specify `testSource` and a nonempty `requiredTests` array together. Inspection validates the command shape and lists the public source and names without running the reporter.
+
 Human plans quote the root path, check IDs and executable names separately so spaces and line breaks stay unambiguous. Inspection reports argument counts and omits argument values. Keep secrets out of the declaration.
 
 ## Read the result

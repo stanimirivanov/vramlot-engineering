@@ -45,7 +45,7 @@ Both commands [resolve the consumer root](plan.md#select-a-root) and validate th
 
 The CLI looks up bare executable names on `PATH` from the consumer root, even when invoked in a subdirectory or with `--root`. If the first match comes from a relative entry, Go rejects it by default and the check is incomplete. Use an explicit path such as `./tool` for a local executable. The CLI passes each argument array directly to the executable. There is no shell expansion, retry or automatic installation.
 
-Native tools can print credentials from their arguments, environment or files. The CLI drains both child streams without storing their contents. For a check that emits output, stderr identifies the check and reports the number of redacted bytes on each stream. Run the native command directly in a trusted environment to inspect its diagnostics.
+Native tools can print credentials from their arguments, environment or files. The CLI drains both child streams. Only checks declaring [named tests](tests.md) retain a bounded copy of stdout in memory to extract test evidence. For a check that emits output, stderr identifies the check and reports the number of redacted bytes on each stream. Run the native command directly in a trusted environment to inspect its diagnostics.
 
 Each check has its own [deadline](plan.md#declare-checks). A timeout stops that process group. SIGINT or SIGTERM to the CLI stops the active group and blocks the remaining checks. If cancellation arrives while output is draining after the leader exits, the CLI stops the group before closing the output readers. If the check timed out first, a later interrupt during cleanup leaves the timeout visible and changes the invocation exit to 130.
 

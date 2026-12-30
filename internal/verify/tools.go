@@ -145,11 +145,14 @@ func (in *Inputs) readVersion(ctx context.Context, cmd *exec.Cmd, tool *Tool) er
 // descendant cleanup. Reject oversized responses without retaining them.
 const maxProbe = 16 << 10
 
-type probeOutput struct{ strings.Builder }
+type boundedOutput struct {
+	strings.Builder
+	limit int
+}
 
-func (b *probeOutput) Write(p []byte) (int, error) {
+func (b *boundedOutput) Write(p []byte) (int, error) {
 	n := len(p)
-	if left := maxProbe - b.Len(); left > 0 {
+	if left := b.limit - b.Len(); left > 0 {
 		b.Builder.Write(p[:min(left, n)])
 	}
 	return n, nil
@@ -161,7 +164,7 @@ func (in *Inputs) probe(parent context.Context, path string, args ...string) (st
 	cmd := exec.Command(path, args...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	var obs observation
-	var buf probeOutput
+	buf := boundedOutput{limit: maxProbe}
 	err := runWithOutput(ctx, cmd, &obs, &buf)
 	name := fmt.Sprintf("%q %s probe", filepath.Base(path), args[0])
 	if obs.cleanupFailed {
