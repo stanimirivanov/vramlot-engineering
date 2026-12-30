@@ -31,6 +31,26 @@ type addition struct {
 	WhenChanged     string `json:"whenChanged,omitempty"`
 }
 
+// An executor proposal is temporary. Keep the approved baseline and
+// evaluator unchanged until the reviewed revision has been integrated.
+type executorChange struct {
+	Owner           string         `json:"owner"`
+	Reviewer        string         `json:"reviewer"`
+	Revision        string         `json:"revision"`
+	Origin          string         `json:"origin"`
+	Pin             selection      `json:"pin"`
+	ReferenceSHA256 string         `json:"referenceSHA256"`
+	Comparisons     map[string]int `json:"comparisons"`
+}
+
+func (c executorChange) approved(a authority, revision string) bool {
+	return revision != "" && c.Revision == revision && strings.TrimSpace(c.Owner) != "" &&
+		strings.TrimSpace(c.Reviewer) != "" && strings.TrimSpace(c.Origin) != "" &&
+		c.ReferenceSHA256 == a.Evaluator.SHA256 && c.ReferenceSHA256 != c.Pin.SHA256 &&
+		c.Pin.SHA256 != a.Executor.SHA256 && a.Executor.valid() &&
+		reflect.DeepEqual(c.Comparisons, map[string]int{"passed": 0, "failed": 1, "incomplete": 3})
+}
+
 type exception struct {
 	Requirement string    `json:"requirement"`
 	Owner       string    `json:"owner"`
@@ -48,6 +68,7 @@ type authority struct {
 	BaselineRevision string            `json:"baselineRevision"`
 	InventorySHA256  string            `json:"inventorySHA256"`
 	Executor         selection         `json:"executor"`
+	ExecutorChange   *executorChange   `json:"executorChange,omitempty"`
 	Evaluator        selection         `json:"evaluator"`
 	Qualification    *qualification    `json:"qualification,omitempty"`
 	Conditions       map[string]string `json:"conditions,omitempty"`

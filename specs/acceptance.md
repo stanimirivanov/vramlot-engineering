@@ -16,6 +16,8 @@ The [test controller](../cmd/vramlot-eng/accept_test.go) uses temporary checkout
 
 Use a standalone checkout on Linux AMD64. Identify the target revision and the [approved inventory](verification.md#what-an-approval-covers) for that consumer. Keep the evaluator, review directory, Git and the observer under reviewer control. Isolate candidate commands so they cannot write to those resources. The evaluator checks the directory boundary and file identities. Its caller establishes provenance and protects the files. A separate path alone cannot establish trust.
 
+The submitted checkout must contain a regular [engineering.pin](acquisition.md) matching the effective executor selection byte for byte. The evaluator checks the file independently of the launcher. An older executor can supply a compatible report. Upgrade the trusted evaluator before relying on this pin check.
+
 | Reviewer-controlled input | Source |
 |---|---|
 | `engineering.toml` | Exact approved inventory, including full argument arrays, test requirements, dependencies, time limits and any provider selection. Obtain it from the approved baseline revision. |
@@ -102,3 +104,23 @@ From the trusted controller, use the exact approved evaluator path and explicit 
 ```
 
 Keep the verdict alongside the original report and process status. Inspect `acceptance.complete`, `reason`, `detail`, `localExit`, the target and baseline revisions, and both executable identities. The evaluator returns 0 for complete evidence and 3 for a blocked verdict. Invalid command syntax returns 2. Interruption and output failures follow the [execution precedence rules](execution.md#read-the-result). A complete verdict supports human review. It grants no release or deployment authority.
+
+## Approve a compatible executor change
+
+Use the previously approved evaluator and the original `executor` and `evaluator` in the protected authority. A matching replacement must initially fail with reason `executor`. Keep the old binary and manifest. The [acquisition procedure](acquisition.md) explains how to exercise the proposal in isolation.
+
+Compare the proposed executor and the approved reference on identical passing, failing and incomplete inputs. Compare check IDs, outcomes, native exits, report totals and process exits. Retain the actual reports. Only after independent qualification and an owner decision for this exact consumer revision can the controller add an `executorChange` object to the authority.
+
+```json
+{
+  "owner": "<decision maker>",
+  "reviewer": "<independent reviewer>",
+  "revision": "<full submitted consumer commit>",
+  "origin": "<reviewed source and build evidence>",
+  "pin": {"version":"<proposed version>","target":"linux/amd64","sha256":"<proposed executable digest>"},
+  "referenceSHA256": "<approved evaluator digest>",
+  "comparisons": {"passed":0,"failed":1,"incomplete":3}
+}
+```
+
+The controller binds this record to the exact reviewed bytes. Compare the working selection with the independent pin and observe the actual executor before invoking it. The evaluator checks the decision, comparison outcomes, observed identity, file digest and revision. A different revision needs a fresh decision. Older evaluators reject the additional authority field. Qualify an evaluator supporting this format before using it for an executor upgrade. Keep the submitted executor out of evaluator selection.

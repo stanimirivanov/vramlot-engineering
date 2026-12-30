@@ -45,9 +45,24 @@ func outside(root, path string) bool {
 	return err == nil && !filepath.IsLocal(rel)
 }
 
+func (pin selection) valid() bool {
+	return pin.Target == "linux/amd64" && versionLabel.MatchString(pin.Version) && checksum.MatchString(pin.SHA256)
+}
+
 func (pin selection) matches(tool *Tool) bool {
-	return tool != nil && pin.Target == "linux/amd64" && runtime.GOOS == "linux" && runtime.GOARCH == "amd64" &&
-		versionLabel.MatchString(pin.Version) && pin.Version == tool.Version && checksum.MatchString(pin.SHA256) && pin.SHA256 == tool.SHA256
+	return tool != nil && pin.valid() && runtime.GOOS == "linux" && runtime.GOARCH == "amd64" &&
+		pin.Version == tool.Version && pin.SHA256 == tool.SHA256
+}
+
+func (pin selection) declaredBy(root string) bool {
+	want := pin.Version + " " + pin.Target + " " + pin.SHA256 + "\n"
+	path := filepath.Join(root, "engineering.pin")
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Size() != int64(len(want)) {
+		return false
+	}
+	data, err := os.ReadFile(path)
+	return err == nil && string(data) == want
 }
 
 // Accept runs in its own reviewer-selected process. The caller must protect
@@ -87,8 +102,15 @@ func Accept(ctx context.Context, root, review, version string, schema int, trial
 	if !a.Evaluator.matches(v.Evaluator) || !trial && !a.Qualification.qualifies(v.Evaluator.SHA256) {
 		return v.block("qualification", "evaluator lacks independent qualification for these bytes")
 	}
-	if !a.Executor.matches(run.Executor) || !filepath.IsAbs(run.Executor.Path) {
-		return v.block("executor", "observed executor does not match approval")
+	expected := a.Executor
+	if change := a.ExecutorChange; change != nil {
+		if !change.approved(a, run.Revision) {
+			return v.block("approval", "executor change needs independent qualification and approval for this revision")
+		}
+		expected = change.Pin
+	}
+	if !expected.matches(run.Executor) || !filepath.IsAbs(run.Executor.Path) || !expected.declaredBy(root) {
+		return v.block("executor", "consumer pin and observed executor must match approval")
 	}
 	if sum, err := fileDigest(ctx, run.Executor.Path, make([]byte, 32<<10)); err != nil || sum != run.Executor.SHA256 {
 		return v.block("executor", "executor file is missing or changed")

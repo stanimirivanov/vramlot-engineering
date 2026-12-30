@@ -1,0 +1,74 @@
+#!/bin/bash -p
+# Bootstrap on Linux without either consumer's compiler or an installed CLI.
+set -euo pipefail
+export LC_ALL=C
+unset CDPATH
+fail() { printf 'eng: %s\n' "$*" >&2; exit 3; }
+(( $# >= 5 )) || fail 'usage: eng ROOT STORE REVIEWED_PIN acquire URL | run ARGS...'
+IFS= read -r -d '' root < <(realpath -ze -- "$1") || fail 'missing consumer'
+IFS= read -r -d '' store < <(realpath -ze -- "$2") || fail 'provide an existing private store'
+IFS= read -r -d '' review < <(realpath -ze -- "$3") || fail 'missing independent pin'
+action=$4
+shift 4
+[[ -d $root && -d $store && -f $review ]] || fail 'invalid consumer, store or pin'
+[[ $store/ != "$root/"* && $review != "$root/"* ]] || fail 'keep store and review outside the consumer'
+pin=$root/engineering.pin
+[[ -f $pin && ! -L $pin ]] || fail 'missing regular engineering.pin'
+cmp -s -- "$pin" "$review" || fail 'consumer pin differs from independent selection'
+read -r version target digest < "$review" || fail 'incomplete pin'
+[[ $version =~ ^[a-zA-Z0-9][a-zA-Z0-9_.+-]*$ && $digest =~ ^[0-9a-f]{64}$ ]] || fail 'invalid version or SHA-256'
+[[ $target == linux/amd64 && $(uname -sm) == 'Linux x86_64' ]] || fail 'expected Linux AMD64'
+printf '%s %s %s\n' "$version" "$target" "$digest" | cmp -s - "$review" || fail 'expected a single canonical pin'
+selected=$store/$digest
+
+verify_bytes() {
+    [[ -f $1 && ! -L $1 ]] || fail 'expected a regular executable'
+    local sum
+    sum=$(sha256sum < "$1") || fail 'cannot read executable'
+    [[ $sum == "$digest  -" ]] || fail 'executable SHA-256 mismatch'
+}
+
+probe() {
+    verify_bytes "$1"
+    [[ -x $1 ]] || fail 'missing execute permission'
+    local identity
+    identity=$("$1" --version) || fail 'version probe failed'
+    [[ $identity == "vramlot-eng $version" ]] || fail 'wrong executable version'
+}
+
+case $action in
+    acquire)
+        (( $# == 1 )) || fail 'supply a single artifact URL'
+        if [[ ! -e $selected && ! -L $selected ]]; then
+            case $1 in
+                https://*|file:///*) ;;
+                http://*) [[ $1 =~ ^http://127\.0\.0\.1:[0-9]+/ ]] || fail "expected loopback fixture" ;;
+                *) fail 'expected HTTPS, a local file or a loopback fixture' ;;
+            esac
+            tmp=$(mktemp -- "$store/.acquire.XXXXXXXX") || fail 'cannot stage download'
+            trap 'rm -f -- "$tmp"' EXIT
+            curl --disable --fail --silent --show-error --globoff --max-time 60 --max-filesize 67108864 --output "$tmp" --url "$1" || fail 'artifact unavailable, check source and connectivity'
+            verify_bytes "$tmp"
+            chmod 500 "$tmp"
+            probe "$tmp"
+            verify_bytes "$tmp"
+            # Concurrent acquisition may already have populated this digest.
+            ln -T -- "$tmp" "$selected" 2>/dev/null || [[ -e $selected ]] || fail 'cannot install executable'
+        fi
+        probe "$selected"
+        printf '%s\n' "$selected"
+        ;;
+    run)
+        [[ -e $selected ]] || fail 'missing pinned executable, use acquire'
+        case $1 in
+            --version|--help) ;;
+            doctor|bootstrap|plan|verify|check) set -- --root "$root" "$@" ;;
+            *) fail 'expected a local consumer command followed by its arguments' ;;
+        esac
+        cd -- "$root" || fail 'cannot enter consumer'
+        probe "$selected"
+        verify_bytes "$selected"
+        exec "$selected" "$@"
+        ;;
+    *) fail 'expected acquire or run' ;;
+esac
