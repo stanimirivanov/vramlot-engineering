@@ -68,6 +68,8 @@ For [direct acquisition](specs/acquisition.md), check `bash -n tools/eng` and ru
 
 For [runner verification](specs/runner.md), run the frozen controller separately against the submitted commit and compare the actual hosted evidence. Ordinary unit tests omit this tagged rehearsal.
 
+For the [fresh contributor rehearsal](specs/handoff.md), keep the UI submission and owner decisions separate. Record actual results in the issue. The optional handoff uses only public fixture data.
+
 For a documentation change, follow the affected links and headings from the README, try the reader’s task and compare the result with each acceptance criterion.
 
 Review the staged content and check whitespace before committing.

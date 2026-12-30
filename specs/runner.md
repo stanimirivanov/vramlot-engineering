@@ -4,7 +4,7 @@ The [workflow](../.github/workflows/verification.yml) exercises two **public fix
 
 ## Identify what ran
 
-Before relying on a run, independently review the workflow file at its exact revision and verify the [controller commit](https://github.com/stanimirivanov/vramlot-engineering/commit/c430f56a2d92a2c2718df976dea0d026f7af398f). Check the submitted SHA and both job results. A pull request can propose a different workflow. An altered workflow or controller needs fresh review.
+Before relying on a run, independently review the workflow file at its exact revision and verify the [controller commit](https://github.com/stanimirivanov/vramlot-engineering/commit/706c7a05bd23ea59ed32e90c2ee255abc86f187b). Check the submitted SHA and both job results. A pull request can propose a different workflow. An altered workflow or controller needs fresh review.
 
 The workflow checks out the pinned controller. Only the submitted platform and UI trees become consumer inputs. The controller checks each tree against Git after exporting it, creates two independent repositories with fixed commit metadata and records the submission separately. Neither consumer supplies the evaluator, baseline or native comparison logic.
 
@@ -29,18 +29,18 @@ work=$(mktemp -d)
 export VRAMLOT_EVIDENCE="$work/local"
 git clone --no-local --no-checkout . "$work/controller"
 cd "$work/controller"
-git checkout --detach c430f56a2d92a2c2718df976dea0d026f7af398f
+git checkout --detach 706c7a05bd23ea59ed32e90c2ee255abc86f187b
 export PATH="$(dirname "$(node -p 'process.execPath')"):$(go env GOROOT)/bin:/usr/bin:/bin"
 go mod download
 go mod verify
 go test -tags rehearsal -count=1 -v -timeout=8m -run '^TestCleanRunner$' ./cmd/vramlot-eng
 ```
 
-The two consumer reports must each pass three checks with both process exits 0. The separate controls job succeeds only when each negative decision exits 3 with the expected reason.
+The default consumer reports must each pass three checks with both process exits 0. For an [approved UI addition](handoff.md#replay-an-independently-reviewed-ui-addition), require four UI checks. The separate controls job succeeds only when each negative decision exits 3 with the expected reason.
 
 | Control | Expected reason |
 |---|---|
-| Integration removed, local 2/2 pass and candidate checker prints complete | `missing-check` |
+| Integration removed, remaining checks pass locally and candidate checker prints complete | `missing-check` |
 | Execution interrupted with exit 130 | `local-exit` |
 | Matching replacement with no approval | `executor` |
 | Submitted executable proposed as its own evaluator | `qualification` |
