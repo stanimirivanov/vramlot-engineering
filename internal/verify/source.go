@@ -86,12 +86,16 @@ func (in *Inputs) revision(ctx context.Context, root string) (string, error) {
 		return "", errors.New("consumer root changed")
 	}
 	dir := filepath.Join(root, ".git")
-	if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
-		return "", errors.New("expected a standalone Git checkout at the consumer root")
+	if err := checkGitStorage(ctx, dir); err != nil {
+		return "", err
 	}
 	out, ok := in.probe(ctx, "git", "rev-parse", "--show-toplevel", "--absolute-git-dir", "--path-format=absolute", "--git-common-dir", "--verify", "HEAD^{commit}")
 	if !ok {
 		return "", errors.New("cannot identify Git revision, check Git on PATH and commit HEAD")
+	}
+	// A probe can leave a redirect in place while returning a valid commit.
+	if err := checkGitStorage(ctx, dir); err != nil {
+		return "", err
 	}
 	rev, match := strings.CutPrefix(out, root+"\n"+dir+"\n"+dir+"\n")
 	_, err = hex.DecodeString(rev)
@@ -99,6 +103,37 @@ func (in *Inputs) revision(ctx context.Context, root string) (string, error) {
 		return "", errors.New("Git root, metadata directory or revision does not match the checkout")
 	}
 	return rev, nil
+}
+
+// Git can report local directories while borrowing refs or objects from a
+// different checkout. Check the storage layout without hashing Git history.
+func checkGitStorage(ctx context.Context, dir string) error {
+	if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
+		return errors.New("expected a standalone Git checkout at the consumer root")
+	}
+	alternates := filepath.Join(dir, "objects", "info", "alternates")
+	for _, name := range []string{"HEAD", "commondir", "config", "index", "packed-refs", "refs", "reftable", "objects"} {
+		root := filepath.Join(dir, name)
+		err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+			if path == root && errors.Is(err, fs.ErrNotExist) {
+				return nil // Optional metadata. Git still has to resolve HEAD.
+			}
+			if err != nil {
+				return fmt.Errorf("cannot inspect Git storage: %w", err)
+			}
+			if d.Type()&fs.ModeSymlink != 0 {
+				return fmt.Errorf("redirected Git storage at %q", path)
+			}
+			if path == alternates {
+				return errors.New("Git object alternates are unsupported, use a standalone clone")
+			}
+			return ctx.Err()
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // A native tool can read ignored files. Include all working files and

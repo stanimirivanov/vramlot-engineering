@@ -79,7 +79,7 @@ func TestAssess(t *testing.T) {
 	}{
 		{"native 130 is a finding", []verify.Outcome{fail, {ID: "integration", Status: "passed", ExitCode: &zero, Tool: tool}}, 1},
 		{"timeout precedes finding", []verify.Outcome{fail, timeout}, 3},
-		{"unconfirmed cleanup precedes finding", []verify.Outcome{pass, {ID: "integration", Status: "failed", ExitCode: &nonzero, CleanupUnconfirmed: true}}, 3},
+		{"unconfirmed cleanup precedes finding", []verify.Outcome{pass, {ID: "integration", Status: "failed", ExitCode: &nonzero, Tool: tool, CleanupUnconfirmed: true}}, 3},
 		{"missing outcome", []verify.Outcome{pass}, 3},
 		{"duplicate outcome", []verify.Outcome{pass, pass}, 3},
 		{"wrong order", []verify.Outcome{timeout, pass}, 3},

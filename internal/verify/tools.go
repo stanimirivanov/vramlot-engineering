@@ -83,22 +83,37 @@ func (t *Tool) missing(command string) bool {
 	return pattern != nil && !pattern.MatchString(t.Version)
 }
 
-func (in *Inputs) recheckTools(ctx context.Context, selected []Check, outcomes []Outcome) {
+func (in *Inputs) recheckVersions(ctx context.Context, selected []Check, outcomes []Outcome) {
 	for i, o := range outcomes {
-		command := selected[i].Command[0]
-		if o.Tool.missing(command) {
-			continue
-		}
-		cmd := exec.Command(command)
-		tool, err := executable(ctx, cmd)
-		if err != nil || tool.Path != o.Tool.Path || tool.SHA256 != o.Tool.SHA256 {
-			in.Issues = append(in.Issues, fmt.Sprintf("check %q: executable changed or cannot be re-identified", o.ID))
+		if o.Tool == nil || o.Tool.Version == "" {
 			continue
 		}
 		// Avoid executing a replacement program just to ask for its version.
-		if err := in.readVersion(ctx, cmd, tool); err != nil || tool.Version != o.Tool.Version {
+		cmd := exec.Command(selected[i].Command[0])
+		tool, err := executable(ctx, cmd)
+		if err != nil || tool.Path != o.Tool.Path || tool.SHA256 != o.Tool.SHA256 ||
+			in.readVersion(ctx, cmd, tool) != nil || tool.Version != o.Tool.Version {
 			in.Issues = append(in.Issues, fmt.Sprintf("check %q: version changed or cannot be confirmed", o.ID))
 		}
+	}
+}
+
+// A probe can change itself or an earlier tool. Resolve and hash again
+// after every subprocess, including Git, has finished. Run no more probes.
+func (in *Inputs) recheckExecutables(ctx context.Context, selected []Check, outcomes []Outcome) {
+	confirm := func(label, command string, before *Tool) {
+		// A missing version does not invalidate the original byte observation.
+		if before == nil || before.Path == "" || before.SHA256 == "" {
+			return
+		}
+		tool, err := executable(ctx, exec.Command(command))
+		if err != nil || tool.Path != before.Path || tool.SHA256 != before.SHA256 {
+			in.Issues = append(in.Issues, label+" executable changed or cannot be re-identified")
+		}
+	}
+	confirm("Git", "git", in.Git)
+	for i, o := range outcomes {
+		confirm(fmt.Sprintf("check %q:", o.ID), selected[i].Command[0], o.Tool)
 	}
 }
 

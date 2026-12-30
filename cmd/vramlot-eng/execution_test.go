@@ -122,6 +122,30 @@ command = ["./native", "pass"]
 		}
 	})
 
+	t.Run("version probes share the native working directory", func(t *testing.T) {
+		root := consumer(t, `[[checks]]
+id = "unit"
+command = ["./node", "check-root"]
+`)
+		if err := os.Link(native, filepath.Join(root, "node")); err != nil {
+			t.Fatal(err)
+		}
+		subdir := filepath.Join(root, "src")
+		if err := os.Mkdir(subdir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		for _, dir := range []string{subdir, t.TempDir()} {
+			args := []string{"verify", "--format=json"}
+			if dir != subdir {
+				args = append(args, "--root", root)
+			}
+			out, _ := invoke(t, cli, dir, 0, args...)
+			r := decode(t, out)
+			if r.Summary.Passed != 1 || r.Checks[0].Tool == nil || r.Checks[0].Tool.Version != "v20.0.0" {
+				t.Errorf("probe used caller's PWD from %s: %s", dir, out)
+			}
+		}
+	})
 	t.Run("PATH lookup starts at the consumer root", func(t *testing.T) {
 		root := consumer(t, `[[checks]]
 id = "probe"

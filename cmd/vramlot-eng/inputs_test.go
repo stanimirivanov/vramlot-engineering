@@ -140,6 +140,43 @@ func TestInputs(t *testing.T) {
 			})
 		}
 	})
+	t.Run("redirected Git storage", func(t *testing.T) {
+		other := checkout(t, sample)
+		commitConsumer(t, other) // Same files, different revision.
+		reject := func(t *testing.T, root string) {
+			t.Helper()
+			git(t, root, "rev-parse", "--verify", "HEAD^{commit}") // Still resolves.
+			r := verify(t, root, 3)
+			if r.Inputs.Revision != "" || !strings.Contains(strings.Join(r.Inputs.Issues, " "), "Git") ||
+				r.Summary.Passed != 1 || r.Checks[0].ExitCode == nil || *r.Checks[0].ExitCode != 0 {
+				t.Fatalf("borrowed Git identity or lost native evidence: %+v", r)
+			}
+		}
+		t.Run("shared clone", func(t *testing.T) {
+			root := t.TempDir()
+			git(t, root, "clone", "-q", "--shared", other, ".")
+			reject(t, root)
+		})
+		for _, names := range [][]string{{"refs", "objects"}, {"objects"}, {"refs/heads"}} {
+			t.Run(strings.Join(names, " and "), func(t *testing.T) {
+				root := checkout(t, sample)
+				for _, name := range names {
+					path := filepath.Join(root, ".git", name)
+					target := filepath.Join(t.TempDir(), "storage")
+					if err := os.Rename(path, target); err != nil {
+						t.Fatal(err)
+					}
+					if len(names) == 2 {
+						target = filepath.Join(other, ".git", name)
+					}
+					if err := os.Symlink(target, path); err != nil {
+						t.Fatal(err)
+					}
+				}
+				reject(t, root)
+			})
+		}
+	})
 	t.Run("no borrowing an enclosing repository", func(t *testing.T) {
 		dir := filepath.Join(checkout(t, sample), "nested")
 		if err := os.Mkdir(dir, 0700); err != nil {
@@ -166,6 +203,38 @@ func TestInputs(t *testing.T) {
 		}
 	})
 
+	t.Run("relative executable from a logical working directory", func(t *testing.T) {
+		physical, err := filepath.EvalSymlinks(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		root := filepath.Join(physical, "consumer")
+		if err := os.Mkdir(root, 0700); err != nil {
+			t.Fatal(err)
+		}
+		manifest(t, root, "schema=1\n[[checks]]\nid='unit'\ncommand=['../tool']\n")
+		commitConsumer(t, root)
+		alias := filepath.Join(t.TempDir(), "alias")
+		if err := os.Symlink(root, alias); err != nil {
+			t.Fatal(err)
+		}
+		// The kernel follows ".." from the physical checkout, even though
+		// the caller's PWD names the symlink.
+		realTool := filepath.Join(physical, "tool")
+		script := []byte("#!/bin/sh\necho '# changed' >> \"$0\"\n")
+		if err := os.WriteFile(realTool, script, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(filepath.Dir(alias), "tool"), []byte("#!/bin/sh\nexit 23\n"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		r := verify(t, alias, 3)
+		want := toolIdentity{Path: realTool, SHA256: fmt.Sprintf("%x", sha256.Sum256(script))}
+		if r.Root != root || r.Summary.Passed != 1 || r.Checks[0].Tool == nil || *r.Checks[0].Tool != want ||
+			!strings.Contains(strings.Join(r.Inputs.Issues, " "), "executable changed") {
+			t.Fatalf("missed physical executable or its change: %+v", r)
+		}
+	})
 	t.Run("PATH and absolute Go agree with native observations", func(t *testing.T) {
 		path, err := exec.LookPath("go")
 		if err != nil {
@@ -202,13 +271,25 @@ func TestInputs(t *testing.T) {
 		}
 	})
 	t.Run("failed version probe cannot certify a passing check", func(t *testing.T) {
-		root := checkout(t, "schema=1\n[[checks]]\nid='unit'\ncommand=['./node','unit']\n")
-		if err := os.WriteFile(filepath.Join(root, "node"), []byte("#!/bin/sh\nif [ \"$1\" = --version ]; then echo private-argument; exit 1; fi\n"), 0700); err != nil {
+		node := filepath.Join(t.TempDir(), "node")
+		root := checkout(t, fmt.Sprintf("schema=1\n[[checks]]\nid='unit'\ncommand=[%q,'unit']\n", node))
+		const script = `#!/bin/sh
+if [ "$1" = --version ]; then echo private-argument; exit 1; fi
+if [ "$EDIT_TOOL" = yes ]; then echo '# changed' >> "$0"; fi
+`
+		if err := os.WriteFile(node, []byte(script), 0700); err != nil {
 			t.Fatal(err)
 		}
+		t.Setenv("EDIT_TOOL", "no")
 		r := verify(t, root, 3)
 		if r.Summary.Passed != 1 || !strings.Contains(strings.Join(r.Inputs.Issues, " "), "version") {
 			t.Fatalf("lost version gap: %+v", r)
+		}
+		t.Setenv("EDIT_TOOL", "yes")
+		r = verify(t, root, 3)
+		issues := strings.Join(r.Inputs.Issues, " ")
+		if r.Summary.Passed != 1 || !strings.Contains(issues, "version") || !strings.Contains(issues, "executable changed") {
+			t.Fatalf("failed version probe masked executable drift: %s", issues)
 		}
 	})
 
@@ -257,6 +338,91 @@ func TestInputs(t *testing.T) {
 		})
 	}
 
+	t.Run("last version probe changes executable bytes", func(t *testing.T) {
+		bin := t.TempDir()
+		node, earlier := filepath.Join(bin, "node"), filepath.Join(bin, "earlier")
+		const script = `#!/bin/sh
+if [ "$1" = --version ]; then
+    if [ -f "$0.ran" ]; then
+        echo '# changed' >> "$0"
+        echo '# changed' >> "$(dirname "$0")/earlier"
+    fi
+    echo v20.0.0
+else
+    touch "$0.ran"
+fi
+`
+		if err := os.WriteFile(node, []byte(script), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(earlier, []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		root := checkout(t, fmt.Sprintf(`schema=1
+[[checks]]
+id="first"
+command=[%q]
+[[checks]]
+id="last"
+command=[%q,"unit"]
+`, earlier, node))
+		r := verify(t, root, 3)
+		issues := strings.Join(r.Inputs.Issues, " ")
+		if r.Summary.Passed != 2 || !strings.Contains(issues, `"first": executable changed`) ||
+			!strings.Contains(issues, `"last": executable changed`) || r.Checks[1].Tool == nil ||
+			r.Checks[1].Tool.SHA256 != fmt.Sprintf("%x", sha256.Sum256([]byte(script))) {
+			t.Fatalf("missed lasting drift or lost initial evidence: %+v", r)
+		}
+	})
+	t.Run("final Git probe", func(t *testing.T) {
+		bin := t.TempDir()
+		nativeGit, err := exec.LookPath("git")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("NATIVE_GIT", nativeGit)
+		const script = `#!/bin/sh
+if [ "$1" = rev-parse ] && [ -f "$CHECK_TOOL.ran" ]; then
+    if [ "$REDIRECT" = objects ]; then
+        mv .git/objects "$CHECK_TOOL.objects" && ln -s "$CHECK_TOOL.objects" .git/objects || exit 1
+    else
+        echo '# changed' >> "$0"
+        echo '# changed' >> "$CHECK_TOOL"
+    fi
+fi
+exec "$NATIVE_GIT" "$@"
+`
+		if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0700); err != nil {
+			t.Fatal(err)
+		}
+		run := func(t *testing.T, redirect string) string {
+			t.Helper()
+			tool := filepath.Join(t.TempDir(), "tool")
+			if err := os.WriteFile(tool, []byte("#!/bin/sh\ntouch \"$0.ran\"\n"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			root := checkout(t, fmt.Sprintf("schema=1\n[[checks]]\nid='unit'\ncommand=[%q]\n", tool))
+			t.Setenv("CHECK_TOOL", tool)
+			t.Setenv("REDIRECT", redirect)
+			t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+			r := verify(t, root, 3)
+			if r.Summary.Passed != 1 {
+				t.Fatalf("lost native evidence: %+v", r)
+			}
+			return strings.Join(r.Inputs.Issues, " ")
+		}
+		t.Run("changes Git and a check tool", func(t *testing.T) {
+			issues := run(t, "")
+			if !strings.Contains(issues, "Git executable changed") || !strings.Contains(issues, `"unit": executable changed`) {
+				t.Fatalf("missed executable drift during last Git probe: %s", issues)
+			}
+		})
+		t.Run("redirects object storage", func(t *testing.T) {
+			if issues := run(t, "objects"); !strings.Contains(issues, "redirected Git storage") {
+				t.Fatalf("missed redirected storage during last Git probe: %s", issues)
+			}
+		})
+	})
 	t.Run("metadata pipe failure is a harness error", func(t *testing.T) {
 		if _, err := exec.LookPath("strace"); err != nil {
 			t.Skip("injecting setup failures requires strace")

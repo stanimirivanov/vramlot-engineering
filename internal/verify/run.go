@@ -28,6 +28,12 @@ func (p *Plan) Run(ctx context.Context, selected []Check) ([]Outcome, *Inputs, e
 	if err := os.Chdir(root); err != nil {
 		return blockedChecks(selected), nil, errors.New("cannot enter consumer root")
 	}
+	// Chdir leaves the caller's PWD intact. Getwd can prefer that logical
+	// path, and metadata probes inherit it. Use the same physical root as
+	// the checks so "../tool" resolves from the directory we entered.
+	if err := os.Setenv("PWD", root); err != nil {
+		return blockedChecks(selected), nil, errors.New("cannot set consumer working directory")
+	}
 	if err := unix.Prctl(unix.PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0); err != nil {
 		return blockedChecks(selected), nil, errors.New("cannot enable child process cleanup")
 	}
@@ -64,8 +70,9 @@ func (p *Plan) Run(ctx context.Context, selected []Check) ([]Outcome, *Inputs, e
 		outcomes = append(outcomes, o)
 	}
 	if ctx.Err() == nil {
-		inputs.recheckTools(ctx, selected, outcomes)
+		inputs.recheckVersions(ctx, selected, outcomes)
 		inputs.compare(p.observe(ctx))
+		inputs.recheckExecutables(ctx, selected, outcomes)
 	}
 	return outcomes, inputs, setupErr
 }

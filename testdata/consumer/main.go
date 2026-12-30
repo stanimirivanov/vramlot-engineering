@@ -27,6 +27,21 @@ func main() {
 	f.Close()
 	switch os.Args[1] {
 	case "pass":
+	case "--version", "check-root":
+		// Model a tool that selects a version from PWD.
+		root, err := os.Readlink("/proc/self/cwd")
+		if err != nil {
+			panic(err)
+		}
+		version := "v20.0.0"
+		if os.Getenv("PWD") != root {
+			version = "v18.0.0"
+		}
+		if os.Args[1] == "--version" {
+			fmt.Println(version)
+		} else if version != "v20.0.0" {
+			os.Exit(23)
+		}
 	case "fail":
 		os.Exit(23)
 	case "noisy":
