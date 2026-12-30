@@ -104,7 +104,12 @@ func installCLI(t *testing.T) string {
 
 func invoke(t *testing.T, cli, dir string, wantExit int, args ...string) (string, string) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	return invokeWithin(t, 10*time.Second, cli, dir, wantExit, args...)
+}
+
+func invokeWithin(t *testing.T, timeout time.Duration, cli, dir string, wantExit int, args ...string) (string, string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, cli, args...)
 	cmd.Dir, cmd.WaitDelay = dir, time.Second
@@ -435,4 +440,25 @@ last"""]
 			t.Fatalf("want write failure exit 4, got %v", err)
 		}
 	})
+}
+
+func fixture(t *testing.T, name string) string {
+	t.Helper()
+	root := t.TempDir()
+	if err := os.CopyFS(root, os.DirFS(filepath.Join("../../testdata", name))); err != nil {
+		t.Fatal(err)
+	}
+	git(t, root, "init", "-q")
+	git(t, root, "add", ".")
+	commitConsumer(t, root)
+	return root
+}
+
+func readFixture(t *testing.T, root, name string) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(root, name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
 }

@@ -9,27 +9,6 @@ import (
 	"testing"
 )
 
-func fixture(t *testing.T, name string) string {
-	t.Helper()
-	root := t.TempDir()
-	if err := os.CopyFS(root, os.DirFS(filepath.Join("../../testdata", name))); err != nil {
-		t.Fatal(err)
-	}
-	git(t, root, "init", "-q")
-	git(t, root, "add", ".")
-	commitConsumer(t, root)
-	return root
-}
-
-func readFixture(t *testing.T, root, name string) string {
-	t.Helper()
-	data, err := os.ReadFile(filepath.Join(root, name))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(data)
-}
-
 func TestNode(t *testing.T) {
 	isolateGit(t)
 	cli := installCLI(t)

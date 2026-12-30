@@ -101,9 +101,10 @@ func runCheck(parent context.Context, root string, c Check, cmd *exec.Cmd) obser
 	report := boundedOutput{limit: maxTestReport}
 	if len(c.RequiredTests) > 0 {
 		output = &report
-		// Node can accept a directory and silently run a different file.
-		// Preserve the native exit, but never attribute those tests to this file.
-		if info, err := os.Lstat(c.TestSource); err != nil || !info.Mode().IsRegular() {
+		if c.goTests() {
+			obs.testGap = c.goSourceGap()
+		} else if info, err := os.Lstat(c.TestSource); err != nil || !info.Mode().IsRegular() {
+			// Node can accept a directory and silently run a different file.
 			obs.testGap = "expected a regular test source file"
 		}
 	}
