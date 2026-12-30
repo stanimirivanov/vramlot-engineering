@@ -228,6 +228,31 @@ func TestProviderBoundaries(t *testing.T) {
 	if r.Summary.Blocked != 1 || r.Checks[2].ExitCode != nil || !strings.Contains(r.Checks[2].Message, "mismatch") {
 		t.Fatal(out)
 	}
+
+	// If identification itself changes the file, the probe has already
+	// run. Report incomplete identification without launching the check.
+	if err := os.WriteFile(filepath.Join(dir, "provider-v1"), []byte(testProvider), 0700); err != nil {
+		t.Fatal(err)
+	}
+	const changeDuringProbe = `#!/bin/sh
+if [ "$1" = --version ]; then
+  echo replaced > .vramlot/provider-v1
+  echo v26.0.0
+else
+  echo launched > "$PROBE_MARKER"
+fi
+`
+	if err := os.WriteFile(filepath.Join(root, "node"), []byte(changeDuringProbe), 0700); err != nil {
+		t.Fatal(err)
+	}
+	out, _ = invoke(t, cli, root, 3, "check", "probe", "--format=json")
+	r = decode(t, out)
+	if r.Summary.Incomplete != 1 || r.Checks[0].ExitCode != nil || !strings.Contains(r.Checks[0].Message, "mismatch") {
+		t.Fatal(out)
+	}
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Fatal("check launched after provider replacement during identification")
+	}
 }
 
 func TestProviderUndeclared(t *testing.T) {

@@ -65,4 +65,6 @@ Set `requiresProvider = true` on each check that uses the provider. The CLI chec
 | Wrong digest, wrong target, invalid path or non-executable file | Exit 3, existing file preserved, dependent check blocked | Preserve the unexpected file for diagnosis. Restore the last reviewed declaration and matching artifact using a separate location. |
 | Completed negative assertion with complete evidence | Exit 1, native exit retained | Run the native test to inspect its assertion. Reinstalling an unchanged provider cannot resolve a contract mismatch. |
 
+A mismatch detected before tool identification blocks the check without running a version probe. If the provider changes during the probe, the check is `incomplete` because identification has already started. Neither case launches the check. Both return 3.
+
 Use `--root DIR` to select the consumer explicitly. Invalid command syntax, unknown fields and incorrect field types return 2. A local bootstrap does not download artifacts, change pins or publish releases.
