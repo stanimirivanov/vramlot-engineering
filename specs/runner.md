@@ -4,7 +4,7 @@ The [workflow](../.github/workflows/verification.yml) exercises two **public fix
 
 ## Identify what ran
 
-Before relying on a run, independently review the workflow file at its exact revision and verify the [controller commit](https://github.com/stanimirivanov/vramlot-engineering/commit/75ec601a592f6170ab07e3a79a81863d13d10d48). Check the submitted SHA and both job results. A pull request can propose a different workflow. An altered workflow or controller needs fresh review.
+Before relying on a run, independently review the workflow file at its exact revision and verify the [controller commit](https://github.com/stanimirivanov/vramlot-engineering/commit/0357ac89ce63438df0e8f3f80ab2c3442790f643). Check the submitted SHA and both job results. A pull request can propose a different workflow. An altered workflow or controller needs fresh review.
 
 The workflow checks out the pinned controller. Only the submitted platform and UI trees become consumer inputs. The controller checks each tree against Git after exporting it, creates two independent repositories with fixed commit metadata and records the submission separately. Neither consumer supplies the evaluator, baseline or native comparison logic.
 
@@ -29,7 +29,7 @@ work=$(mktemp -d)
 export VRAMLOT_EVIDENCE="$work/local"
 git clone --no-local --no-checkout . "$work/controller"
 cd "$work/controller"
-git checkout --detach 75ec601a592f6170ab07e3a79a81863d13d10d48
+git checkout --detach 0357ac89ce63438df0e8f3f80ab2c3442790f643
 export PATH="$(dirname "$(node -p 'process.execPath')"):$(go env GOROOT)/bin:/usr/bin:/bin"
 go mod download
 go mod verify
@@ -54,10 +54,10 @@ Use the run ID for the reviewed head. Download both evidence sets as data. Use t
 
 ```sh
 gh run download "$run" --repo stanimirivanov/vramlot-engineering --dir "$work/hosted"
-tools/compare "$work/local" "$work/hosted/evidence-consumers"
+tools/compare "$work/local" "$work/hosted/evidence-consumers" "$work/hosted/evidence-controls"
 ```
 
-Check `source.json` against GitHub and compare the seven `decision.json` files in `evidence-controls` with the table. The comparison tool requires the same source, consumer commits, input hashes, native tool selections, obligations, tests, outcomes, provider, executor and evaluator. Paths and durations vary. Git is runner infrastructure. Compare its independently captured identity with the corresponding report on each machine and disclose any version or build difference. Each evaluator checks the actual Git executable, metadata and commit locally.
+Check `source.json` against GitHub and compare the seven `decision.json` files in `evidence-controls` with the table. The comparison tool checks both passing cases and all seven controls. It requires the same source, consumer commits, input hashes, native tool selections, obligations, tests, outcomes, provider, executor and evaluator. Paths and durations vary. Git is runner infrastructure. Compare its independently captured identity with the corresponding report on each machine and disclose any version or build difference. Each evaluator checks the actual Git executable, metadata and commit locally.
 
 The artifacts retain stdout JSON, stderr and process exit separately for execution and acceptance, plus the observed inputs, independent authority and manifest. Withheld files in negative controls have a `withheld-` prefix. Retain the run URL, head, comparison and any discrepancies in the PR before the seven-day artifact expiry. Missing evidence, cancellation, mismatch or an unreviewed controller blocks readiness.
 
