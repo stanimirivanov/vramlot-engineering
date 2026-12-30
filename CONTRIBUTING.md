@@ -22,7 +22,9 @@ For example, an issue to explain a focused pass can be verified against the [wor
 
 For planning or review, return findings. A request to implement an issue authorizes scoped edits, checks, commits, a branch push and a pull request unless the requester sets narrower limits.
 
-Check for an existing branch or PR first. For revisions, continue that branch. For new work, run `git fetch origin main`, switch to `main` and update it with `git merge --ff-only origin/main`. Branch from the verified tip as `feature/issue-N` or `fix/issue-N`. Replace `N` with the issue number. Preserve existing changes and stage only files belonging to the issue.
+Check for an existing branch or PR first. Continue that branch for revisions. Preserve existing changes and stage only files belonging to the issue.
+
+For new work, run `git fetch origin main`, switch to `main` and run `git merge --ff-only origin/main`. Even a successful merge can leave local `main` ahead. Run `git rev-parse HEAD origin/main` and compare the two commit IDs. If they differ, preserve local commits and investigate the mismatch. Once they match, create `feature/issue-N` or `fix/issue-N` using the issue number for `N`.
 
 ## Check the change
 
