@@ -55,7 +55,7 @@ After global setup, `check` and `verify` attach the following observations to th
 
 To reproduce the source digest, visit each directory in depth-first order with names sorted by bytes. Skip the root itself. Hash one line per entry using Go's `fmt` format `%q %04o %s\n` with the root-relative path, permission bits and either the file digest or `dir`. A deleted file drops out of the next walk. Timestamps, ownership and the staging state do not enter the digest.
 
-For the plan digest use Go's `encoding/json.Marshal` on the following shape, with these field names and order, no extra whitespace or trailing newline. This example corresponds to the baseline above.
+For the plan digest use Go's `encoding/json.Marshal` on the following shape, with these field names and order, no extra whitespace or trailing newline. Checks with [named tests](tests.md) append `TestSource` and `RequiredTests` in that order after `TimeoutMS`. This example corresponds to the baseline above.
 
 ```json
 {"Schema":1,"Checks":[{"ID":"unit","Command":["/bin/true"],"After":"","TimeoutMS":60000}]}

@@ -64,6 +64,16 @@ func TestMissingInputs(t *testing.T) {
 	}
 }
 
+func TestMissingTestReport(t *testing.T) {
+	zero := 0
+	tool := &verify.Tool{Path: "/bin/node", SHA256: "node", Version: "v24.0.0"}
+	check := verify.Check{ID: "unit", Command: []string{"node", "--test-reporter=tap", "a.mjs"}, TestSource: "a.mjs", RequiredTests: []string{"required"}}
+	outcome := verify.Outcome{ID: check.ID, Status: "passed", ExitCode: &zero, Tool: tool}
+	if _, code := verify.Assess([]verify.Check{check}, []verify.Outcome{outcome}, observedInputs()); code != 3 {
+		t.Fatalf("exit %d with no discovery evidence", code)
+	}
+}
+
 func TestAssess(t *testing.T) {
 	inputs := observedInputs()
 	tool := &verify.Tool{Path: "/bin/test", SHA256: "test"}

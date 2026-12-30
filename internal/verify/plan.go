@@ -25,10 +25,12 @@ type Plan struct {
 }
 
 type Check struct {
-	ID        string
-	Command   []string
-	After     string
-	TimeoutMS int
+	ID            string
+	Command       []string
+	After         string
+	TimeoutMS     int
+	TestSource    string   `json:",omitempty"`
+	RequiredTests []string `json:",omitempty"`
 }
 
 func LoadPlan(explicitRoot string) (*Plan, error) {
@@ -71,7 +73,7 @@ func LoadPlan(explicitRoot string) (*Plan, error) {
 			field = key[:2]
 		}
 		switch field.String() {
-		case "schema", "checks", "checks.id", "checks.command", "checks.after", "checks.timeoutMs":
+		case "schema", "checks", "checks.id", "checks.command", "checks.after", "checks.timeoutMs", "checks.testSource", "checks.requiredTests":
 		default:
 			return nil, fmt.Errorf("%s: unknown field %q", path, field.String())
 		}
@@ -133,10 +135,12 @@ func decodeChecks(meta *toml.MetaData, raw toml.Primitive) ([]Check, error) {
 	checks := make([]Check, len(entries))
 	for i, entry := range entries {
 		var fields struct {
-			ID        toml.Primitive  `toml:"id"`
-			Command   toml.Primitive  `toml:"command"`
-			After     *toml.Primitive `toml:"after"`
-			TimeoutMS *toml.Primitive `toml:"timeoutMs"`
+			ID            toml.Primitive  `toml:"id"`
+			Command       toml.Primitive  `toml:"command"`
+			After         *toml.Primitive `toml:"after"`
+			TimeoutMS     *toml.Primitive `toml:"timeoutMs"`
+			TestSource    *toml.Primitive `toml:"testSource"`
+			RequiredTests *toml.Primitive `toml:"requiredTests"`
 		}
 		if err := meta.PrimitiveDecode(entry, &fields); err != nil {
 			return nil, fmt.Errorf("check %d must be a table", i+1)
@@ -146,6 +150,14 @@ func decodeChecks(meta *toml.MetaData, raw toml.Primitive) ([]Check, error) {
 		}
 		if err := meta.PrimitiveDecode(fields.Command, &checks[i].Command); err != nil {
 			return nil, fmt.Errorf("check %d: command must be an array of strings", i+1)
+		}
+		if fields.TestSource != nil || fields.RequiredTests != nil {
+			if fields.TestSource == nil || fields.RequiredTests == nil ||
+				meta.PrimitiveDecode(*fields.TestSource, &checks[i].TestSource) != nil ||
+				meta.PrimitiveDecode(*fields.RequiredTests, &checks[i].RequiredTests) != nil ||
+				len(checks[i].RequiredTests) == 0 {
+				return nil, fmt.Errorf("check %d: declare testSource and a nonempty requiredTests string array together", i+1)
+			}
 		}
 		if fields.After != nil {
 			if err := meta.PrimitiveDecode(*fields.After, &checks[i].After); err != nil || checks[i].After == "" {
@@ -187,6 +199,11 @@ func (p *Plan) validate() error {
 		for _, arg := range check.Command {
 			if strings.ContainsRune(arg, 0) {
 				return fmt.Errorf("check %q has a NUL in its command", check.ID)
+			}
+		}
+		if len(check.RequiredTests) != 0 {
+			if err := check.validateTests(); err != nil {
+				return fmt.Errorf("check %q: %w", check.ID, err)
 			}
 		}
 	}

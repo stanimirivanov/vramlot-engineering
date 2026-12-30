@@ -1,0 +1,14 @@
+schema = 1
+
+[[checks]]
+id = "syntax"
+command = ["node", "--check", "client.mjs"]
+
+[[checks]]
+id = "unit"
+command = ["node", "--test-reporter=tap", "client.test.mjs"]
+testSource = "client.test.mjs"
+requiredTests = [
+  "sorts the collection without changing availability",
+  "refuses missing values and ill-typed flags",
+]

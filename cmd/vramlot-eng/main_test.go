@@ -44,6 +44,11 @@ type response struct {
 		Signal              int
 		OutputIncomplete    bool
 		Tool                *toolIdentity
+		Tests               *struct {
+			Source                         string
+			Total, Passed, Failed, Skipped int
+			Results                        []struct{ Name, Status string }
+		}
 	}
 	Plan []struct {
 		ID            string
