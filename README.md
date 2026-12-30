@@ -2,7 +2,7 @@
 
 This repository defines how Vramlot repositories verify a change and share evidence for review. Each consumer owns its native build, tests and product assertions. Engineering owns the common execution rules and the way an independent reviewer checks completeness.
 
-**Current state** — The development build can inspect a plan, run one check or verify the local plan. A local pass covers only the requested checks. Independent acceptance, released binaries and CI gates remain planned.
+**Current state** — The development build can inspect a plan, prepare a provider, run checks and evaluate a report against reviewer-controlled expectations. A local pass covers only the requested checks. Released binaries and CI gates remain planned.
 
 ## Start here
 
@@ -13,6 +13,7 @@ To work on an issue, follow the [contributor guide](CONTRIBUTING.md) from scope 
 | How do I install a local build and inspect a plan? | [Try the CLI](specs/plan.md#try-it) and check [supported versions](specs/plan.md#supported-versions) |
 | How do I run a check or diagnose a failed verification? | [Run a consumer](specs/execution.md) and [interpret the result](specs/execution.md#read-the-result) |
 | Can a 2/2 pass leave a required check open? | [Completeness rule](specs/verification.md#decide-whether-evidence-is-complete) and [review exercises](testdata/acceptance/cases.md) |
+| How can I assess a submitted report independently? | [Prepare the reviewer inputs and run acceptance](specs/acceptance.md) |
 | Why did passing checks return exit 3? | [Check the inputs](specs/inputs.md) and [reproduce the four local results](specs/inputs.md#reproduce-the-four-local-results) |
 | Did Node run the required tests? | [Try the UI fixture and compare runner entries](specs/tests.md) |
 | Did Go run the test in the required package? | [Verify the standalone provider](specs/tests.md#try-the-go-provider) |

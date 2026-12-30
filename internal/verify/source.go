@@ -33,6 +33,27 @@ type Inputs struct {
 
 func digest(b []byte) string { return fmt.Sprintf("%x", sha256.Sum256(b)) }
 
+// Snapshot binds the run to the files seen by the reviewer before launch.
+// Capture never invokes a submitted command or a version probe.
+type Snapshot struct {
+	Root           string `json:"root"`
+	ManifestSHA256 string `json:"manifestSHA256"`
+	SourceSHA256   string `json:"sourceSHA256"`
+	ProviderSHA256 string `json:"providerSHA256,omitempty"`
+}
+
+func (p *Plan) Capture(ctx context.Context) (*Snapshot, error) {
+	source, _, err := p.source(ctx)
+	if err != nil {
+		return nil, err
+	}
+	s := &Snapshot{Root: p.Root, SourceSHA256: source, ManifestSHA256: p.manifestSHA256}
+	if needsProvider(p.Checks) {
+		s.ProviderSHA256 = p.ProviderStatus(ctx).SHA256
+	}
+	return s, nil
+}
+
 func (p *Plan) observe(ctx context.Context) *Inputs {
 	// Hash the normalized plan including literal arguments, without
 	// publishing the arguments or conflating them with the root path.

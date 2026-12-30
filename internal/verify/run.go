@@ -16,27 +16,35 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+func (p *Plan) prepare() error {
+	root := p.Root
+	// exec.Command searches PATH before Cmd.Dir takes effect. Search from
+	// the consumer root, including Go's refusal of implicit relative matches.
+	if err := os.Chdir(root); err != nil {
+		return errors.New("cannot enter consumer root")
+	}
+	// Chdir leaves the caller's PWD intact. Getwd can prefer that logical
+	// path, and metadata probes inherit it. Use the same physical root as
+	// the checks so "../tool" resolves from the directory we entered.
+	if err := os.Setenv("PWD", root); err != nil {
+		return errors.New("cannot set consumer working directory")
+	}
+	if err := unix.Prctl(unix.PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0); err != nil {
+		return errors.New("cannot enable child process cleanup")
+	}
+	return nil
+}
+
 // Run owns the CLI's working directory and subprocesses for one invocation.
 // As a Linux subreaper it inherits orphaned grandchildren, even inside a
 // container whose init process does not reap them.
 // Run returns one outcome per selected check, even on setup failure.
 // A global failure blocks the whole selection and returns one shared error.
 func (p *Plan) Run(ctx context.Context, selected []Check) ([]Outcome, *Inputs, error) {
+	if err := p.prepare(); err != nil {
+		return blockedChecks(selected), nil, err
+	}
 	root := p.Root
-	// exec.Command searches PATH before Cmd.Dir takes effect. Search from
-	// the consumer root, including Go's refusal of implicit relative matches.
-	if err := os.Chdir(root); err != nil {
-		return blockedChecks(selected), nil, errors.New("cannot enter consumer root")
-	}
-	// Chdir leaves the caller's PWD intact. Getwd can prefer that logical
-	// path, and metadata probes inherit it. Use the same physical root as
-	// the checks so "../tool" resolves from the directory we entered.
-	if err := os.Setenv("PWD", root); err != nil {
-		return blockedChecks(selected), nil, errors.New("cannot set consumer working directory")
-	}
-	if err := unix.Prctl(unix.PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0); err != nil {
-		return blockedChecks(selected), nil, errors.New("cannot enable child process cleanup")
-	}
 	inputs := p.observe(ctx)
 	if needsProvider(selected) {
 		inputs.Provider = p.ProviderStatus(ctx)

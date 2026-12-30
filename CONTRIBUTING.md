@@ -60,6 +60,8 @@ Run `go test -count=1 -v -run TestIntegration ./cmd/vramlot-eng` for [loopback i
 
 The installed CLI tests for setup failures use `strace` to deny root entry, child cleanup setup and metadata pipe creation in separate runs. They require permission to trace a child process and skip if `strace` is absent. Run `go test -count=1 -v -run 'TestExecution/global_setup_failure|TestInputs/metadata_pipe' ./cmd/vramlot-eng` to confirm the cases ran.
 
+For [independent acceptance](specs/acceptance.md), run `go test -count=1 -v -run TestAcceptance ./cmd/vramlot-eng`. Preserve the separation between the submission and the reviewer’s expectations.
+
 For a documentation change, follow the affected links and headings from the README, try the reader’s task and compare the result with each acceptance criterion.
 
 Review the staged content and check whitespace before committing.
