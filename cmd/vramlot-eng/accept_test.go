@@ -2,6 +2,7 @@ package main_test
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -64,8 +65,8 @@ func observedTool(t *testing.T, program string) object {
 }
 
 type reviewCase struct {
-	cli, root, dir, report string
-	authority, observation object
+	cli, executor, root, dir, report string
+	authority, observation           object
 }
 
 // The test controller owns this isolated baseline and simulated decisions.
@@ -84,17 +85,18 @@ func prepareReview(t *testing.T, cli, consumer string) *reviewCase {
 	manifest(t, dir, baseline)
 	executor := executableIdentity(t, cli)
 	executor["version"] = *packageVersion
+	writeConsumerPin(t, root, *packageVersion+" linux/amd64 "+executor["sha256"].(string)+"\n")
 	pin := object{"version": *packageVersion, "target": "linux/amd64", "sha256": executor["sha256"]}
 	rev := git(t, root, "rev-parse", "HEAD")
 	ref := readFixture(t, "../../testdata/acceptance", "expected.md")
 	approval := object{
 		"schemaVersion": 1, "consumer": consumer, "owner": "test owner", "baselineRevision": rev, "inventorySHA256": providerDigest(baseline),
-		"executor": pin, "evaluator": pin,
+		"executor": pin, "evaluator": maps.Clone(pin),
 		"qualification": object{"kind": "reviewedReference", "reviewer": "test reviewer", "revision": rev, "referenceSHA256": providerDigest(ref), "candidateSHA256": pin["sha256"],
 			"comparisons": object{"UI": "complete", "Omission": "missing-check", "Command": "command", "Replay": "revision"}},
 	}
 	observations := object{"schemaVersion": 1, "consumer": consumer, "revision": rev, "command": "verify", "executor": executor, "git": observedTool(t, "git"), "tools": object{program: observedTool(t, program)}}
-	r := &reviewCase{cli: cli, root: root, dir: dir, authority: approval, observation: observations}
+	r := &reviewCase{cli: cli, executor: cli, root: root, dir: dir, authority: approval, observation: observations}
 	r.run(t, 0)
 	return r
 }
@@ -104,7 +106,7 @@ func (r *reviewCase) run(t *testing.T, exit int) {
 	snapshot, _ := invoke(t, r.cli, r.dir, 0, "observe", "--root", r.root, "--format=json")
 	r.observation["snapshot"] = readObject(t, snapshot)["snapshot"]
 	r.observation["revision"] = git(t, r.root, "rev-parse", "HEAD")
-	r.report, _ = invoke(t, r.cli, r.root, exit, "verify", "--format=json")
+	r.report, _ = invoke(t, r.executor, r.root, exit, "verify", "--format=json")
 	r.observation["exitCode"] = exit
 }
 

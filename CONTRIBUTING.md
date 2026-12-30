@@ -64,6 +64,8 @@ For [independent acceptance](specs/acceptance.md), run `go test -count=1 -v -run
 
 For [release recovery](specs/release.md), run `go test -count=1 -v ./cmd/vramlot-package` with Git and GNU tar. Repeat the installed CLI controls against the unpacked executable and compare a second clean build.
 
+For [direct acquisition](specs/acquisition.md), check `bash -n tools/eng` and run `go test -count=1 -v -run '^Test(Acquisition|ExecutorChange)$' ./cmd/vramlot-eng`. Confirm that strace ran the connection denial cases.
+
 For a documentation change, follow the affected links and headings from the README, try the reader’s task and compare the result with each acceptance criterion.
 
 Review the staged content and check whitespace before committing.
