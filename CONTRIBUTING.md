@@ -4,11 +4,11 @@ Start with a clone of `stanimirivanov/vramlot-engineering`, Git and the issue te
 
 ## Bound the change
 
-From the repository root, confirm the remote, branch and existing work, then list tracked specifications.
+From the repository root, confirm the remote and branch, check for existing work including ignored files, then list tracked specifications.
 
 ```sh
 git remote -v
-git status --short --branch
+git status --short --branch --ignored
 git ls-files -- specs/
 ```
 
@@ -24,7 +24,16 @@ For planning or review, return findings. A request to implement an issue authori
 
 Check for an existing branch or PR first. Continue that branch for revisions. Preserve existing changes and stage only files belonging to the issue.
 
-For new work, run `git fetch origin main`, switch to `main` and run `git merge --ff-only origin/main`. Even a successful merge can leave local `main` ahead. Run `git rev-parse HEAD origin/main` and compare the two commit IDs. If they differ, preserve local commits and investigate the mismatch. Once they match, create `feature/issue-N` or `fix/issue-N` using the issue number for `N`.
+For new work, fetch directly into `origin/main` even if the clone normally fetches only other branches. Protect ignored files during both the switch and the fast-forward.
+
+```sh
+git fetch origin refs/heads/main:refs/remotes/origin/main &&
+git switch --no-overwrite-ignore main &&
+git merge --ff-only --no-overwrite-ignore origin/main &&
+git rev-parse HEAD origin/main
+```
+
+If any command fails, stop and investigate without discarding local work. Compare the two printed commit IDs before branching. A successful merge can still leave local `main` ahead. If the IDs differ, preserve the local commits and resolve the mismatch. Only create `feature/issue-N` or `fix/issue-N` when the IDs match, using the issue number for `N`.
 
 ## Check the change
 
