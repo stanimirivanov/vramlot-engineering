@@ -4,7 +4,7 @@ The [workflow](../.github/workflows/verification.yml) exercises two **public fix
 
 ## Identify what ran
 
-Before relying on a run, independently review the workflow file at its exact revision and verify the [controller commit](https://github.com/stanimirivanov/vramlot-engineering/commit/0357ac89ce63438df0e8f3f80ab2c3442790f643). Check the submitted SHA and both job results. A pull request can propose a different workflow. An altered workflow or controller needs fresh review.
+Before relying on a run, independently review the workflow file at its exact revision and verify the [controller commit](https://github.com/stanimirivanov/vramlot-engineering/commit/c430f56a2d92a2c2718df976dea0d026f7af398f). Check the submitted SHA and both job results. A pull request can propose a different workflow. An altered workflow or controller needs fresh review.
 
 The workflow checks out the pinned controller. Only the submitted platform and UI trees become consumer inputs. The controller checks each tree against Git after exporting it, creates two independent repositories with fixed commit metadata and records the submission separately. Neither consumer supplies the evaluator, baseline or native comparison logic.
 
@@ -29,7 +29,7 @@ work=$(mktemp -d)
 export VRAMLOT_EVIDENCE="$work/local"
 git clone --no-local --no-checkout . "$work/controller"
 cd "$work/controller"
-git checkout --detach 0357ac89ce63438df0e8f3f80ab2c3442790f643
+git checkout --detach c430f56a2d92a2c2718df976dea0d026f7af398f
 export PATH="$(dirname "$(node -p 'process.execPath')"):$(go env GOROOT)/bin:/usr/bin:/bin"
 go mod download
 go mod verify

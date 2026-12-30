@@ -13,7 +13,7 @@ jobs:
     timeout-minutes: 12
     env:
       VRAMLOT_SUBMISSION: ${{ github.event.pull_request.head.sha || github.sha }}
-      CONTROLLER: 0357ac89ce63438df0e8f3f80ab2c3442790f643
+      CONTROLLER: c430f56a2d92a2c2718df976dea0d026f7af398f
     strategy:
       fail-fast: false
       matrix:
