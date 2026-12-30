@@ -21,15 +21,24 @@ import (
 // container whose init process does not reap them.
 // Run returns one outcome per selected check, even on setup failure.
 // A global failure blocks the whole selection and returns one shared error.
-func Run(ctx context.Context, root string, selected []Check) ([]Outcome, error) {
+func (p *Plan) Run(ctx context.Context, selected []Check) ([]Outcome, *Inputs, error) {
+	root := p.Root
 	// exec.Command searches PATH before Cmd.Dir takes effect. Search from
 	// the consumer root, including Go's refusal of implicit relative matches.
 	if err := os.Chdir(root); err != nil {
-		return blockedChecks(selected), errors.New("cannot enter consumer root")
+		return blockedChecks(selected), nil, errors.New("cannot enter consumer root")
+	}
+	// Chdir leaves the caller's PWD intact. Getwd can prefer that logical
+	// path, and metadata probes inherit it. Use the same physical root as
+	// the checks so "../tool" resolves from the directory we entered.
+	if err := os.Setenv("PWD", root); err != nil {
+		return blockedChecks(selected), nil, errors.New("cannot set consumer working directory")
 	}
 	if err := unix.Prctl(unix.PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0); err != nil {
-		return blockedChecks(selected), errors.New("cannot enable child process cleanup")
+		return blockedChecks(selected), nil, errors.New("cannot enable child process cleanup")
 	}
+	inputs := p.observe(ctx)
+	initial := initialTools(ctx, selected)
 	outcomes := make([]Outcome, 0, len(selected))
 	var setupErr error
 	previousPassed := false
@@ -41,8 +50,18 @@ func Run(ctx context.Context, root string, selected []Check) ([]Outcome, error) 
 		case c.After != "" && !previousPassed:
 			o = Outcome{ID: c.ID, Status: blocked, Message: fmt.Sprintf("requires passing check %q", c.After)}
 		default:
-			obs := runCheck(ctx, root, c)
+			cmd := exec.Command(c.Command[0], c.Command[1:]...)
+			tool, err := inputs.identify(ctx, cmd)
+			if err != nil {
+				inputs.Issues = append(inputs.Issues, fmt.Sprintf("check %q: %v", c.ID, err))
+			}
+			before := initial[c.Command[0]]
+			if tool != nil && (before == nil || tool.Path != before.Path || tool.SHA256 != before.SHA256) {
+				inputs.Issues = append(inputs.Issues, fmt.Sprintf("check %q: executable changed before use", c.ID))
+			}
+			obs := runCheck(ctx, root, c, cmd)
 			o = assessCheck(c, obs)
+			o.Tool = tool
 			if setupErr == nil {
 				setupErr = obs.setupErr
 			}
@@ -50,7 +69,12 @@ func Run(ctx context.Context, root string, selected []Check) ([]Outcome, error) 
 		previousPassed = o.Status == passed
 		outcomes = append(outcomes, o)
 	}
-	return outcomes, setupErr
+	if ctx.Err() == nil {
+		inputs.recheckVersions(ctx, selected, outcomes)
+		inputs.compare(p.observe(ctx))
+		inputs.recheckExecutables(ctx, selected, outcomes)
+	}
+	return outcomes, inputs, setupErr
 }
 
 func blockedChecks(selected []Check) []Outcome {
@@ -66,17 +90,16 @@ func blockedChecks(selected []Check) []Outcome {
 const drainLimit = 250 * time.Millisecond
 const reapLimit = time.Second - drainLimit
 
-func runCheck(parent context.Context, root string, c Check) observation {
+func runCheck(parent context.Context, root string, c Check, cmd *exec.Cmd) observation {
 	ctx, cancel := context.WithTimeout(parent, time.Duration(c.TimeoutMS)*time.Millisecond)
 	defer cancel()
 	start := time.Now()
-	cmd := exec.Command(c.Command[0], c.Command[1:]...)
 	cmd.Dir = root
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	var obs observation
 	// The check context retains the first cancellation cause. A later
 	// interrupt still determines the invocation exit and blocks future checks.
-	switch err := runWithOutput(ctx, cmd, &obs); err {
+	switch err := runWithOutput(ctx, cmd, &obs, io.Discard); err {
 	case context.DeadlineExceeded:
 		obs.timedOut = true
 	case context.Canceled:
@@ -98,7 +121,7 @@ func runCheck(parent context.Context, root string, c Check) observation {
 // Cmd.Wait prioritizes a nonzero exit over a pipe error. Own the pipes so
 // both facts survive. Return any harness setup error or the cancellation
 // cause observed before reaping.
-func runWithOutput(ctx context.Context, cmd *exec.Cmd, obs *observation) error {
+func runWithOutput(ctx context.Context, cmd *exec.Cmd, obs *observation, output io.Writer) error {
 	stdout, outWriter, err := os.Pipe()
 	if err != nil {
 		return fmt.Errorf("cannot create stdout pipe (%w)", err)
@@ -128,13 +151,13 @@ func runWithOutput(ctx context.Context, cmd *exec.Cmd, obs *observation) error {
 	}
 
 	done := make(chan error, 2)
-	drain := func(r *os.File, count *int64) {
+	drain := func(r *os.File, dest io.Writer, count *int64) {
 		var err error
-		*count, err = io.Copy(io.Discard, r)
+		*count, err = io.Copy(dest, r)
 		done <- err
 	}
-	go drain(stdout, &obs.stdoutBytes)
-	go drain(stderr, &obs.stderrBytes)
+	go drain(stdout, output, &obs.stdoutBytes)
+	go drain(stderr, io.Discard, &obs.stderrBytes)
 
 	pending := 2
 	waitForOutput := func(cancelled <-chan struct{}) {

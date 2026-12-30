@@ -28,6 +28,8 @@ command = ["true"]
 id = "unit"
 command = ["true"]
 TOML
+git -C "$demo/consumer" add engineering.toml
+git -C "$demo/consumer" -c user.name=Example -c user.email=example@example.invalid -c commit.gpgsign=false commit -qm sample
 "$cli" check unit --root "$demo/consumer"
 (cd "$demo/consumer/src" && "$cli" verify --format json) || echo "verify exited $?"
 ```
@@ -51,9 +53,10 @@ On Linux the CLI adopts orphaned descendants and uses `/proc` to locate survivin
 
 ## Read the result
 
-Human and JSON reports use the same outcomes and exit status. JSON adds three fields to the [plan result](plan.md#read-the-result).
+Human and JSON reports use the same outcomes and exit status. JSON extends the [plan result](plan.md#read-the-result) with the selected scope, [input identities](inputs.md#compare-reports), outcomes and summary.
 
 - `scope` is `focused` or `full`. The `plan` still describes the entire declaration.
+- `inputs` records the revision, source and plan digests, Git identity and any gaps after setup. An input gap requires exit 3 even when every check passes. Each executed check also records its direct `tool` when identifiable. See the [supported checkout](inputs.md#supported-checkout).
 - `checks` contains one outcome per selected ID in order, including blocked checks. Each has `id`, `status`, `durationMs` and any diagnostic `message`. A normal exit has a native `exitCode`. Signal termination has a numeric `signal`. A check that never started has neither. A true `cleanupUnconfirmed` flags a cleanup gap even if the native exit is known.
 - `summary` gives the selected `total` and separate counts for `passed`, `failed`, `incomplete` (such as a missing executable or unexpected signal), `timedOut`, `blocked` and `interrupted`. Each check counts once.
 

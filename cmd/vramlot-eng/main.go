@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -37,6 +38,7 @@ type result struct {
 	ManifestSchema     int              `json:"manifestSchema,omitempty"`
 	Plan               []checkInfo      `json:"plan,omitempty"`
 	Scope              string           `json:"scope,omitempty"`
+	Inputs             *verify.Inputs   `json:"inputs,omitempty"`
 	Checks             []verify.Outcome `json:"checks,omitempty"`
 	Summary            *verify.Summary  `json:"summary,omitempty"`
 }
@@ -171,8 +173,8 @@ func execute(o options, parseErr error) result {
 		}
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
-		r.Checks, err = verify.Run(ctx, plan.Root, selected)
-		summary, code := verify.Assess(selected, r.Checks)
+		r.Checks, r.Inputs, err = plan.Run(ctx, selected)
+		summary, code := verify.Assess(selected, r.Checks, r.Inputs)
 		// If setup blocked the whole selection, report the cause once.
 		// A check-specific setup error is on its incomplete outcome.
 		if err != nil && summary.Blocked == summary.Total {
@@ -195,6 +197,16 @@ func run(args []string) int {
 		return verify.ExecutionExit(r.ExitCode, false, err)
 	}
 	return r.ExitCode
+}
+
+func printTool(b *strings.Builder, name string, tool *verify.Tool) {
+	if tool != nil {
+		fmt.Fprintf(b, "    %s %q", name, tool.Path)
+		if tool.Version != "" {
+			fmt.Fprintf(b, " (%s)", tool.Version)
+		}
+		fmt.Fprintf(b, "\n    SHA-256 %s\n", cmp.Or(tool.SHA256, "unavailable"))
+	}
 }
 
 func render(r result, asJSON bool, out, errOut io.Writer) error {
@@ -220,6 +232,15 @@ func render(r result, asJSON bool, out, errOut io.Writer) error {
 	var b strings.Builder
 	if r.Summary != nil {
 		fmt.Fprintf(&b, "%s (%s) in %q\n", r.Command, r.Scope, r.Root)
+		if in := r.Inputs; in != nil {
+			fmt.Fprintf(&b, "  revision  %s\n", cmp.Or(in.Revision, "unavailable"))
+			fmt.Fprintf(&b, "  source    %s (files %d)\n", cmp.Or(in.SourceSHA256, "unavailable"), in.Files)
+			fmt.Fprintf(&b, "  manifest  %s\n  plan      %s\n", in.ManifestSHA256, in.PlanSHA256)
+			printTool(&b, "Git", in.Git)
+			for _, issue := range in.Issues {
+				fmt.Fprintf(&b, "  input issue: %s\n", issue)
+			}
+		}
 		for _, c := range r.Checks {
 			fmt.Fprintf(&b, "  %q  %s (%d ms)", c.ID, c.Status, c.DurationMS)
 			if c.ExitCode != nil {
@@ -235,6 +256,7 @@ func render(r result, asJSON bool, out, errOut io.Writer) error {
 				b.WriteString(" (could not confirm process cleanup)")
 			}
 			b.WriteByte('\n')
+			printTool(&b, "tool", c.Tool)
 		}
 		s := r.Summary
 		fmt.Fprintf(&b, "%d/%d passed, %d failed, %d incomplete, %d blocked, %d timed out, %d interrupted (exit %d)\n",

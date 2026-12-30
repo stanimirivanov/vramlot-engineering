@@ -13,6 +13,7 @@ To work on an issue, follow the [contributor guide](CONTRIBUTING.md) from scope 
 | How do I install a local build and inspect a plan? | [Try the CLI](specs/plan.md#try-it) and check [supported versions](specs/plan.md#supported-versions) |
 | How do I run a check or diagnose a failed verification? | [Run a consumer](specs/execution.md) and [interpret the result](specs/execution.md#read-the-result) |
 | Can a 2/2 pass leave a required check open? | [Completeness rule](specs/verification.md#decide-whether-evidence-is-complete) and [review exercises](testdata/acceptance/cases.md) |
+| Why did passing checks return exit 3? | [Check the inputs](specs/inputs.md) and [reproduce the four local results](specs/inputs.md#reproduce-the-four-local-results) |
 | Who owns a change to the UI, platform or verification rules? | [Ownership and handoffs](docs/engineering-architecture.md#ownership) and [ADR-001 on independent consumers](docs/decisions/001-keep-consumers-independent.md) |
 | Which decisions are accepted, and how can they change? | [Decision register](docs/README.md) |
 | What did the experiments demonstrate? | [Evidence and limits](docs/evidence.md) |

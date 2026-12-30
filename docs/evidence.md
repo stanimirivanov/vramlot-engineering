@@ -26,6 +26,17 @@ The second tag, `v0.2.0-study.2` at `6e6f3af`, passed 70 integrity probes and 16
 
 The Go implementation grew from 467 to 724 non-test lines between the corrected starting point and the second tag. Manifest size grew from 32 to 38 lines across the two consumers. The study covered flat TAP and Go JSON suites, small standalone clones and a local artifact store. File hashing before and after execution can detect lasting changes. It cannot prove nothing changed transiently. A test name alone says little about assertion quality.
 
+## Generated files
+
+The [working-file policy](../specs/inputs.md#supported-checkout) was measured with the installed development CLI on Linux AMD64 with Go 1.27.3 and Git 2.53.0. The baseline was a standalone checkout containing a committed manifest running `/bin/true` and a `.gitignore` entry for `generated/`. The second run added 10,000 ignored 4 KiB files in that directory. The working tree stayed clean according to Git. A separate walk reproduced the reported digests and both file counts.
+
+| Regular files | First run | Median of next nine | Warm range |
+|---:|---:|---:|---:|
+| 2 | 19 ms | 19 ms | 17–19 ms |
+| 10,002 | 244 ms | 224 ms | 219–252 ms |
+
+Each observation timed a new `vramlot-eng verify --format=json` process through exit, including Git, executable identification and both file walks. The first run followed fixture creation without flushing filesystem caches. Adding about 39 MiB across many files increased the warm median by 205 ms in the final sample. Earlier development runs ranged from 22 to 27 ms for the baseline and 298 to 349 ms for the larger tree. This single-machine result cannot predict a cold checkout, network storage or a different tree shape. It sets no performance threshold. Excluding a generated directory would save reads but could hide generated code. Keep disposable outputs outside the root and measure larger consumers before narrowing coverage.
+
 ## Supply and integration
 
 | Comparison | Observation | Planning consequence |
