@@ -9,6 +9,19 @@ import (
 	"testing"
 )
 
+// Isolate the original independent checks for TAP and preparation tests.
+// The integration suite exercises the unmodified three-check inventory.
+func independentUI(t *testing.T) string {
+	t.Helper()
+	root := fixture(t, "ui")
+	decl, _, found := strings.Cut(readFixture(t, root, "engineering.toml"), "[[checks]]\nid = \"integration\"")
+	if !found {
+		t.Fatal("missing integration check")
+	}
+	manifest(t, root, decl)
+	return root
+}
+
 func TestNode(t *testing.T) {
 	isolateGit(t)
 	cli := installCLI(t)
@@ -29,7 +42,7 @@ func TestNode(t *testing.T) {
 	const second = "refuses missing values and ill-typed flags"
 	for _, entry := range []string{"direct", "file"} {
 		t.Run(entry, func(t *testing.T) {
-			root := fixture(t, "ui")
+			root := independentUI(t)
 			declaration := readFixture(t, root, "engineering.toml")
 			if entry == "file" {
 				declaration = strings.Replace(declaration, `"--test-reporter=tap"`, `"--test", "--test-isolation=none", "--test-reporter=tap"`, 1)

@@ -55,7 +55,7 @@ func TestProviderPreparation(t *testing.T) {
 	t.Setenv("VRAMLOT_PROVIDER", conflict)
 	for _, selection := range []string{"relative", "absolute"} {
 		t.Run(selection, func(t *testing.T) {
-			root := fixture(t, "ui")
+			root := independentUI(t)
 			dest := filepath.Join(root, ".vramlot", leaf)
 			decl := pinProvider(t, root, testProvider) + providerProbe
 			if selection == "absolute" {
@@ -147,7 +147,7 @@ func TestProviderPreparation(t *testing.T) {
 func TestProviderBoundaries(t *testing.T) {
 	isolateGit(t)
 	cli := installCLI(t)
-	root := fixture(t, "ui")
+	root := independentUI(t)
 	dir := filepath.Join(root, ".vramlot")
 	source := filepath.Join(root, "input")
 	if err := os.WriteFile(source, []byte(testProvider), 0700); err != nil {

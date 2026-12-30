@@ -18,11 +18,11 @@ git -c user.name=Example -c user.email=example@example.invalid -c commit.gpgsign
 node --check client.mjs
 node --test-reporter=tap client.test.mjs
 node --test --test-isolation=none --test-reporter=tap client.test.mjs
-"$cli" verify --format json
+"$cli" verify --format json || test "$?" = 3
 "$cli" check unit
 ```
 
-Expect syntax and unit to pass in the full run. The focused run covers only unit. Both runs must report the two [required names](verification.md#first-inventory) in `client.test.mjs`.
+Expect syntax and unit to pass. In a fresh checkout the missing provider blocks integration, so the full run returns 3. The focused unit run returns 0. Both runs must report the two [required names](verification.md#first-inventory) in `client.test.mjs`. For a full 3/3 pass, [prepare the selected provider](provider.md#reproduce-the-handoff).
 
 ## Change the Node entry
 
