@@ -41,7 +41,7 @@ Use Go 1.24 or later and Git with `rev-parse --path-format=absolute` support. Ru
 
 ```sh
 go mod verify
-gofmt -l cmd internal testdata/consumer
+gofmt -l cmd internal testdata/consumer testdata/platform
 go vet ./...
 go test -count=1 ./...
 ```
@@ -51,6 +51,8 @@ Expect no paths from `gofmt`. The command tests install into a temporary directo
 Input tests create temporary Git commits with a test identity. The ignored-source regression runs a small Go program offline. Run the suite as an ordinary user to exercise the unreadable-file case. Root skips that case.
 
 The [named test regressions](specs/tests.md) require Node.js with `--test-isolation=none` and the TAP reporter. Run `go test -count=1 -run TestNode ./cmd/vramlot-eng` for both UI runner entries.
+
+Run `go test -count=1 -run TestGoProvider ./cmd/vramlot-eng` to exercise the [provider](specs/tests.md#try-the-go-provider) through the installed CLI. The provider has its own Go module. Run its native checks from `testdata/platform`.
 
 The installed CLI tests for setup failures use `strace` to deny root entry, child cleanup setup and metadata pipe creation in separate runs. They require permission to trace a child process and skip if `strace` is absent. Run `go test -count=1 -v -run 'TestExecution/global_setup_failure|TestInputs/metadata_pipe' ./cmd/vramlot-eng` to confirm the cases ran.
 

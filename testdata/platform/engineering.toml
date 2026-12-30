@@ -1,0 +1,15 @@
+schema = 1
+
+[[checks]]
+id = "unit"
+command = ["go", "test", "-json", "-count=1", "./..."]
+testSource = "example.invalid/platform"
+requiredTests = ["TestResources"]
+
+[[checks]]
+id = "vet"
+command = ["go", "vet", "./..."]
+
+[[checks]]
+id = "build"
+command = ["go", "build", "-o", "/dev/null", "."]

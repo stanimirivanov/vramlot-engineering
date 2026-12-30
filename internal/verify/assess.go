@@ -113,8 +113,9 @@ func (c Check) testGap(report *TestReport, exit int) string {
 			return fmt.Sprintf("required test %q %s", result.Name, result.Status)
 		}
 	}
-	if report.Total != len(report.Results) || report.Failed != failures || report.Skipped != 0 ||
-		report.Passed != report.Total-failures || (exit == 0) != (failures == 0) {
+	if report.FailedChildTests < 0 || report.FailedChildTests > 0 && !c.recursiveGoTests() ||
+		report.Total != len(report.Results) || report.Failed != failures || report.Skipped != 0 ||
+		report.Passed != report.Total-failures || (exit == 0) != (failures == 0 && report.FailedChildTests == 0) {
 		return "test counts or native exit disagree with required results"
 	}
 	return ""

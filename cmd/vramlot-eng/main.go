@@ -262,6 +262,9 @@ func render(r result, asJSON bool, out, errOut io.Writer) error {
 			printTool(&b, "tool", c.Tool)
 			if tests := c.Tests; tests != nil {
 				fmt.Fprintf(&b, "    %q reported %d tests (%d passed, %d failed, %d skipped)\n", tests.Source, tests.Total, tests.Passed, tests.Failed, tests.Skipped)
+				if tests.FailedChildTests > 0 {
+					fmt.Fprintf(&b, "    %d failed tests in child packages\n", tests.FailedChildTests)
+				}
 				for _, test := range tests.Results {
 					fmt.Fprintf(&b, "      %s  %q\n", test.Status, test.Name)
 				}
