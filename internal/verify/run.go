@@ -38,6 +38,9 @@ func (p *Plan) Run(ctx context.Context, selected []Check) ([]Outcome, *Inputs, e
 		return blockedChecks(selected), nil, errors.New("cannot enable child process cleanup")
 	}
 	inputs := p.observe(ctx)
+	if needsProvider(selected) {
+		inputs.Provider = p.ProviderStatus(ctx)
+	}
 	initial := initialTools(ctx, selected)
 	outcomes := make([]Outcome, 0, len(selected))
 	var setupErr error
@@ -49,7 +52,17 @@ func (p *Plan) Run(ctx context.Context, selected []Check) ([]Outcome, *Inputs, e
 			o = Outcome{ID: c.ID, Status: blocked, Message: "run interrupted"}
 		case c.After != "" && !previousPassed:
 			o = Outcome{ID: c.ID, Status: blocked, Message: fmt.Sprintf("requires passing check %q", c.After)}
+		case c.RequiresProvider && !inputs.Provider.Ready():
+			o = Outcome{ID: c.ID, Status: blocked, Message: inputs.Provider.Message}
 		default:
+			// A previous check may have replaced the provider. Block before
+			// even running a version probe of the dependent command.
+			if c.RequiresProvider {
+				if current := p.ProviderStatus(ctx); !current.Ready() {
+					o = Outcome{ID: c.ID, Status: blocked, Message: current.Message}
+					break
+				}
+			}
 			cmd := exec.Command(c.Command[0], c.Command[1:]...)
 			tool, err := inputs.identify(ctx, cmd)
 			if err != nil {
@@ -58,6 +71,15 @@ func (p *Plan) Run(ctx context.Context, selected []Check) ([]Outcome, *Inputs, e
 			before := initial[c.Command[0]]
 			if tool != nil && (before == nil || tool.Path != before.Path || tool.SHA256 != before.SHA256) {
 				inputs.Issues = append(inputs.Issues, fmt.Sprintf("check %q: executable changed before use", c.ID))
+			}
+			// A version probe is itself a process. Detect changes during
+			// identification before handing the path to the command.
+			if c.RequiresProvider {
+				if current := p.ProviderStatus(ctx); !current.Ready() {
+					o = Outcome{ID: c.ID, Status: incomplete, Tool: tool, Message: current.Message}
+					break
+				}
+				cmd.Env = append(os.Environ(), "VRAMLOT_PROVIDER="+inputs.Provider.Path)
 			}
 			obs := runCheck(ctx, root, c, cmd)
 			o = assessCheck(c, obs)
@@ -73,6 +95,9 @@ func (p *Plan) Run(ctx context.Context, selected []Check) ([]Outcome, *Inputs, e
 		inputs.recheckVersions(ctx, selected, outcomes)
 		inputs.compare(p.observe(ctx))
 		inputs.recheckExecutables(ctx, selected, outcomes)
+		if inputs.Provider.Ready() && !p.ProviderStatus(ctx).Ready() {
+			inputs.Issues = append(inputs.Issues, "provider changed during execution")
+		}
 	}
 	return outcomes, inputs, setupErr
 }

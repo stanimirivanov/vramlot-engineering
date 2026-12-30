@@ -19,7 +19,13 @@ type toolIdentity struct {
 	Path, Version, SHA256 string
 }
 
+type providerState struct {
+	Pin                           struct{ Version, Target, Path, SHA256 string }
+	Path, SHA256, Status, Message string
+}
+
 type response struct {
+	Provider           *providerState
 	SchemaVersion      int
 	EngineeringVersion string
 	Command            string
@@ -29,6 +35,7 @@ type response struct {
 	ManifestSchema     int
 	Scope              string
 	Inputs             struct {
+		Provider                                           *providerState
 		Revision, SourceSHA256, PlanSHA256, ManifestSHA256 string
 		Files                                              int
 		Issues                                             []string

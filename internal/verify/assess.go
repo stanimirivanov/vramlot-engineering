@@ -134,7 +134,8 @@ func Assess(selected []Check, outcomes []Outcome, inputs *Inputs) (Summary, int)
 		}
 		if o.ExitCode != nil && i < len(selected) {
 			c := selected[i]
-			if len(c.Command) == 0 || o.Tool.missing(c.Command[0]) || c.testGap(o.Tests, *o.ExitCode) != "" {
+			if len(c.Command) == 0 || o.Tool.missing(c.Command[0]) || c.testGap(o.Tests, *o.ExitCode) != "" ||
+				c.RequiresProvider && (inputs == nil || !inputs.Provider.Ready()) {
 				evidenceGap = true
 			}
 		}

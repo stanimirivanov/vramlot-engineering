@@ -23,35 +23,40 @@ const usage = `Usage:
   vramlot-eng --help
   vramlot-eng --version
   vramlot-eng plan [--root DIR] [--format human|json]
+  vramlot-eng doctor [--root DIR] [--format human|json]
+  vramlot-eng bootstrap [--from FILE] [--root DIR] [--format human|json]
   vramlot-eng check [--] ID [--root DIR] [--format human|json]
   vramlot-eng verify [--root DIR] [--format human|json]
 
-Inspect the plan or run the checks declared in engineering.toml.`
+Inspect the plan, diagnose the provider or run the checks in engineering.toml.
+Only bootstrap --from FILE prepares a missing provider. A relative --from path starts at the consumer root.`
 
 type result struct {
-	SchemaVersion      int              `json:"schemaVersion"`
-	EngineeringVersion string           `json:"engineeringVersion"`
-	Command            string           `json:"command,omitempty"`
-	ExitCode           int              `json:"exitCode"`
-	Message            string           `json:"message,omitempty"`
-	Root               string           `json:"root,omitempty"`
-	ManifestSchema     int              `json:"manifestSchema,omitempty"`
-	Plan               []checkInfo      `json:"plan,omitempty"`
-	Scope              string           `json:"scope,omitempty"`
-	Inputs             *verify.Inputs   `json:"inputs,omitempty"`
-	Checks             []verify.Outcome `json:"checks,omitempty"`
-	Summary            *verify.Summary  `json:"summary,omitempty"`
+	SchemaVersion      int                   `json:"schemaVersion"`
+	EngineeringVersion string                `json:"engineeringVersion"`
+	Command            string                `json:"command,omitempty"`
+	ExitCode           int                   `json:"exitCode"`
+	Message            string                `json:"message,omitempty"`
+	Root               string                `json:"root,omitempty"`
+	ManifestSchema     int                   `json:"manifestSchema,omitempty"`
+	Plan               []checkInfo           `json:"plan,omitempty"`
+	Provider           *verify.ProviderState `json:"provider,omitempty"`
+	Scope              string                `json:"scope,omitempty"`
+	Inputs             *verify.Inputs        `json:"inputs,omitempty"`
+	Checks             []verify.Outcome      `json:"checks,omitempty"`
+	Summary            *verify.Summary       `json:"summary,omitempty"`
 }
 
 // Keep consumer arguments out of both output formats.
 type checkInfo struct {
-	TestSource    string   `json:"testSource,omitempty"`
-	RequiredTests []string `json:"requiredTests,omitempty"`
-	ID            string   `json:"id"`
-	Executable    string   `json:"executable"`
-	ArgumentCount int      `json:"argumentCount"`
-	TimeoutMS     int      `json:"timeoutMs"`
-	After         string   `json:"after,omitempty"`
+	RequiresProvider bool     `json:"requiresProvider,omitempty"`
+	TestSource       string   `json:"testSource,omitempty"`
+	RequiredTests    []string `json:"requiredTests,omitempty"`
+	ID               string   `json:"id"`
+	Executable       string   `json:"executable"`
+	ArgumentCount    int      `json:"argumentCount"`
+	TimeoutMS        int      `json:"timeoutMs"`
+	After            string   `json:"after,omitempty"`
 }
 
 func main() {
@@ -72,6 +77,7 @@ type options struct {
 	command string
 	id      string
 	root    string
+	from    string
 	json    bool
 }
 
@@ -88,7 +94,7 @@ func parse(args []string) (o options, err error) {
 		arg := args[0]
 		args = args[1:]
 		switch arg {
-		case "--help", "--version", "plan", "verify", "check":
+		case "--help", "--version", "plan", "verify", "check", "doctor", "bootstrap":
 			if o.command != "" {
 				return o, errors.New("specify only one command")
 			}
@@ -106,13 +112,18 @@ func parse(args []string) (o options, err error) {
 			continue
 		}
 		name, value, inline := strings.Cut(arg, "=")
-		if name != "--root" && name != "--format" {
+		if name != "--root" && name != "--format" && name != "--from" {
 			return o, errors.New("unknown command or option, see --help")
 		}
 		if !inline && len(args) > 0 && !strings.HasPrefix(args[0], "--") {
 			value, args = args[0], args[1:]
 		}
 		switch name {
+		case "--from":
+			if o.from != "" || value == "" {
+				return o, errors.New("specify --from once with a nonempty file path")
+			}
+			o.from = value
 		case "--root":
 			if o.root != "" || value == "" {
 				return o, errors.New("specify --root once with a nonempty directory")
@@ -128,6 +139,9 @@ func parse(args []string) (o options, err error) {
 	}
 	if o.command == "" {
 		return o, errors.New("expected a command, see --help")
+	}
+	if o.from != "" && o.command != "bootstrap" {
+		return o, errors.New("--from requires bootstrap")
 	}
 	if (o.command == "--help" || o.command == "--version") && o.root != "" {
 		return o, errors.New("--root requires a consumer command")
@@ -146,7 +160,7 @@ func execute(o options, parseErr error) result {
 		r.Message = usage
 	case "--version":
 		r.Message = "vramlot-eng " + version
-	case "plan", "verify", "check":
+	case "plan", "verify", "check", "doctor", "bootstrap":
 		plan, err := verify.LoadPlan(o.root)
 		if err != nil {
 			r.ExitCode, r.Message = 2, err.Error()
@@ -157,10 +171,31 @@ func execute(o options, parseErr error) result {
 			r.Plan = append(r.Plan, checkInfo{
 				ID: c.ID, Executable: c.Command[0], ArgumentCount: len(c.Command) - 1,
 				TimeoutMS: c.TimeoutMS, After: c.After,
-				TestSource: c.TestSource, RequiredTests: c.RequiredTests,
+				TestSource: c.TestSource, RequiredTests: c.RequiredTests, RequiresProvider: c.RequiresProvider,
 			})
 		}
 		if o.command == "plan" {
+			if plan.Provider != nil {
+				r.Provider = &verify.ProviderState{Pin: plan.Provider, Status: "declared"}
+			}
+			return r
+		}
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		if o.command == "doctor" || o.command == "bootstrap" {
+			if !plan.HasProvider() {
+				r.Message = "No provider declared or required"
+				return r
+			}
+			if o.command == "bootstrap" {
+				r.Provider = plan.Bootstrap(ctx, o.from)
+			} else {
+				r.Provider = plan.ProviderStatus(ctx)
+			}
+			if !r.Provider.Ready() {
+				r.ExitCode = 3
+			}
+			r.ExitCode = verify.ExecutionExit(r.ExitCode, ctx.Err() != nil, nil)
 			return r
 		}
 		selected := plan.Checks
@@ -174,8 +209,6 @@ func execute(o options, parseErr error) result {
 			}
 			selected = selected[i : i+1]
 		}
-		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-		defer stop()
 		r.Checks, r.Inputs, err = plan.Run(ctx, selected)
 		summary, code := verify.Assess(selected, r.Checks, r.Inputs)
 		// If setup blocked the whole selection, report the cause once.
@@ -212,6 +245,26 @@ func printTool(b *strings.Builder, name string, tool *verify.Tool) {
 	}
 }
 
+func printProvider(b *strings.Builder, s *verify.ProviderState) {
+	if s == nil {
+		return
+	}
+	fmt.Fprintf(b, "  provider %s", s.Status)
+	if pin := s.Pin; pin != nil {
+		fmt.Fprintf(b, " %q %q %q\n    expected SHA-256 %q", pin.Version, pin.Target, pin.Path, pin.SHA256)
+	}
+	if s.Path != "" {
+		fmt.Fprintf(b, "\n    resolved %q", s.Path)
+	}
+	if s.SHA256 != "" {
+		fmt.Fprintf(b, "\n    observed SHA-256 %s", s.SHA256)
+	}
+	if s.Message != "" {
+		fmt.Fprintf(b, "\n    %s", s.Message)
+	}
+	b.WriteByte('\n')
+}
+
 func render(r result, asJSON bool, out, errOut io.Writer) error {
 	for _, c := range r.Checks {
 		if c.StdoutBytes != 0 || c.StderrBytes != 0 {
@@ -233,6 +286,11 @@ func render(r result, asJSON bool, out, errOut io.Writer) error {
 		}
 	}
 	var b strings.Builder
+	if r.Command == "doctor" || r.Command == "bootstrap" {
+		printProvider(&b, r.Provider)
+		_, err := io.WriteString(out, b.String())
+		return err
+	}
 	if r.Summary != nil {
 		fmt.Fprintf(&b, "%s (%s) in %q\n", r.Command, r.Scope, r.Root)
 		if in := r.Inputs; in != nil {
@@ -240,6 +298,7 @@ func render(r result, asJSON bool, out, errOut io.Writer) error {
 			fmt.Fprintf(&b, "  source    %s (files %d)\n", cmp.Or(in.SourceSHA256, "unavailable"), in.Files)
 			fmt.Fprintf(&b, "  manifest  %s\n  plan      %s\n", in.ManifestSHA256, in.PlanSHA256)
 			printTool(&b, "Git", in.Git)
+			printProvider(&b, in.Provider)
 			for _, issue := range in.Issues {
 				fmt.Fprintf(&b, "  input issue: %s\n", issue)
 			}
@@ -277,10 +336,14 @@ func render(r result, asJSON bool, out, errOut io.Writer) error {
 		return errors.Join(messageErr, err)
 	}
 	fmt.Fprintf(&b, "Plan for %q (manifest schema %d)\n", r.Root, r.ManifestSchema)
+	printProvider(&b, r.Provider)
 	for _, c := range r.Plan {
 		fmt.Fprintf(&b, "  %q  %q (arguments: %d) timeout %d ms", c.ID, c.Executable, c.ArgumentCount, c.TimeoutMS)
 		if c.After != "" {
 			fmt.Fprintf(&b, " after %q", c.After)
+		}
+		if c.RequiresProvider {
+			b.WriteString(" requires provider")
 		}
 		b.WriteByte('\n')
 		for _, name := range c.RequiredTests {
