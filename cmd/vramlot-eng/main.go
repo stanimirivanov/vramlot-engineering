@@ -172,15 +172,14 @@ func execute(o options, parseErr error) result {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
 		r.Checks, err = verify.Run(ctx, plan.Root, selected)
-		// Check-specific setup errors already have a diagnostic in the
-		// outcome. Keep the summary and let ExecutionExit apply precedence.
-		if err != nil && len(r.Checks) == 0 {
+		summary, code := verify.Assess(selected, r.Checks)
+		// If setup blocked the whole selection, report the cause once.
+		// A check-specific setup error is on its incomplete outcome.
+		if err != nil && summary.Blocked == summary.Total {
 			r.Message = err.Error()
-		} else {
-			summary, code := verify.Assess(selected, r.Checks)
-			r.Summary, r.ExitCode = &summary, code
 		}
-		r.ExitCode = verify.ExecutionExit(r.ExitCode, ctx.Err() != nil, err)
+		r.Summary = &summary
+		r.ExitCode = verify.ExecutionExit(code, ctx.Err() != nil, err)
 	}
 	return r
 }
@@ -207,12 +206,16 @@ func render(r result, asJSON bool, out, errOut io.Writer) error {
 	if asJSON {
 		return json.NewEncoder(out).Encode(r)
 	}
-	if r.ExitCode != 0 && r.Message != "" {
-		out = errOut
-	}
+	var messageErr error
 	if r.Message != "" {
-		_, err := fmt.Fprintln(out, r.Message)
-		return err
+		dest := out
+		if r.ExitCode != 0 {
+			dest = errOut
+		}
+		_, messageErr = fmt.Fprintln(dest, r.Message)
+		if r.Summary == nil {
+			return messageErr
+		}
 	}
 	var b strings.Builder
 	if r.Summary != nil {
@@ -237,7 +240,7 @@ func render(r result, asJSON bool, out, errOut io.Writer) error {
 		fmt.Fprintf(&b, "%d/%d passed, %d failed, %d incomplete, %d blocked, %d timed out, %d interrupted (exit %d)\n",
 			s.Passed, s.Total, s.Failed, s.Incomplete, s.Blocked, s.TimedOut, s.Interrupted, r.ExitCode)
 		_, err := io.WriteString(out, b.String())
-		return err
+		return errors.Join(messageErr, err)
 	}
 	fmt.Fprintf(&b, "Plan for %q (manifest schema %d)\n", r.Root, r.ManifestSchema)
 	for _, c := range r.Plan {

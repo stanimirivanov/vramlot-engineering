@@ -46,7 +46,11 @@ go vet ./...
 go test -count=1 ./...
 ```
 
-Expect no paths from `gofmt`. The command tests install into a temporary directory and check that planning leaves a marker file absent. Execution tests build `./testdata/consumer` as a native tool for temporary checkouts. They use Linux process cleanup, a loopback listener and `/dev/full` to exercise cancellation and report failures. For a documentation change, follow the affected links and headings from the README, try the reader’s task and compare the result with each acceptance criterion.
+Expect no paths from `gofmt`. The command tests install into a temporary directory and check that planning leaves a marker file absent. Execution tests build `./testdata/consumer` as a native tool for temporary checkouts. They use Linux process cleanup, a loopback listener and `/dev/full` to exercise cancellation and report failures.
+
+The installed CLI tests for global setup failures use `strace` to deny root entry and child cleanup setup in separate runs. They require permission to trace a child process and skip if `strace` is absent. Run `go test -count=1 -v -run TestExecution/global_setup_failure ./cmd/vramlot-eng` to confirm both cases ran.
+
+For a documentation change, follow the affected links and headings from the README, try the reader’s task and compare the result with each acceptance criterion.
 
 Review the staged content and check whitespace before committing.
 

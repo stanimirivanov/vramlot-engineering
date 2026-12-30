@@ -19,15 +19,16 @@ import (
 // Run owns the CLI's working directory and subprocesses for one invocation.
 // As a Linux subreaper it inherits orphaned grandchildren, even inside a
 // container whose init process does not reap them.
-// Check setup failures return all outcomes alongside the first setup error.
+// Run returns one outcome per selected check, even on setup failure.
+// A global failure blocks the whole selection and returns one shared error.
 func Run(ctx context.Context, root string, selected []Check) ([]Outcome, error) {
 	// exec.Command searches PATH before Cmd.Dir takes effect. Search from
 	// the consumer root, including Go's refusal of implicit relative matches.
 	if err := os.Chdir(root); err != nil {
-		return nil, errors.New("cannot enter consumer root")
+		return blockedChecks(selected), errors.New("cannot enter consumer root")
 	}
 	if err := unix.Prctl(unix.PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0); err != nil {
-		return nil, errors.New("cannot enable child process cleanup")
+		return blockedChecks(selected), errors.New("cannot enable child process cleanup")
 	}
 	outcomes := make([]Outcome, 0, len(selected))
 	var setupErr error
@@ -50,6 +51,14 @@ func Run(ctx context.Context, root string, selected []Check) ([]Outcome, error) 
 		outcomes = append(outcomes, o)
 	}
 	return outcomes, setupErr
+}
+
+func blockedChecks(selected []Check) []Outcome {
+	outcomes := make([]Outcome, len(selected))
+	for i, c := range selected {
+		outcomes[i] = Outcome{ID: c.ID, Status: blocked}
+	}
+	return outcomes
 }
 
 // Split the cleanup allowance so a helper holding an inherited pipe cannot

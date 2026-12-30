@@ -36,6 +36,12 @@ func TestExecution(t *testing.T) {
 			t.Fatalf("calls = %q (%v), want %q", got, err, want)
 		}
 	}
+	noCalls := func(t *testing.T, root string) {
+		t.Helper()
+		if _, err := os.Stat(filepath.Join(root, "calls")); !os.IsNotExist(err) {
+			t.Fatalf("unexpected command execution: %v", err)
+		}
+	}
 
 	t.Run("V01 V12 full plan and noisy streams", func(t *testing.T) {
 		root := consumer(t, `[[checks]]
@@ -176,9 +182,7 @@ command = ["/bin/sh", "-c", "kill -PIPE $$; exit 0"]
 				t.Errorf("unexpected invalid selection: %s", out)
 			}
 		}
-		if _, err := os.Stat(filepath.Join(root, "calls")); !os.IsNotExist(err) {
-			t.Fatalf("unexpected command execution: %v", err)
-		}
+		noCalls(t, root)
 	})
 
 	t.Run("V03 V10 missing prerequisite blocks only its dependent", func(t *testing.T) {
@@ -221,6 +225,61 @@ command = ["./engineering.toml"]
 		}
 	})
 
+	t.Run("global setup failure", func(t *testing.T) {
+		if _, err := exec.LookPath("strace"); err != nil {
+			t.Skip("injecting setup failures requires strace")
+		}
+		for _, tc := range []struct{ fault, message string }{
+			{"chdir:error=EACCES", "cannot enter consumer root"},
+			{"prctl:error=EPERM", "cannot enable child process cleanup"},
+		} {
+			t.Run(tc.fault, func(t *testing.T) {
+				root := consumer(t, mixed)
+				// Fail setup in the installed CLI after manifest validation.
+				trace := []string{"-f", "-o", os.DevNull, "-e", "trace=chdir,prctl", "-e", "inject=" + tc.fault, "--", cli}
+				run := func(args ...string) (string, string) {
+					t.Helper()
+					return invoke(t, "strace", root, 4, append(trace, args...)...)
+				}
+				for _, selection := range []struct {
+					scope     string
+					args, ids []string
+				}{
+					{"full", []string{"verify"}, []string{"assertion", "unit"}},
+					{"focused", []string{"check", "unit"}, []string{"unit"}},
+				} {
+					out, _ := run(append(selection.args, "--format=json")...)
+					r := decode(t, out)
+					total := len(selection.ids)
+					if r.ExitCode != 4 || r.Scope != selection.scope || r.Message != tc.message ||
+						r.Summary.Total != total || r.Summary.Blocked != total || len(r.Checks) != total {
+						t.Fatalf("lost blocked selection: %s", out)
+					}
+					human, diag := run(selection.args...)
+					if strings.TrimSpace(diag) != tc.message || !strings.Contains(human, "(exit 4)") ||
+						!strings.Contains(human, fmt.Sprintf("0/%d passed", total)) ||
+						!strings.Contains(human, fmt.Sprintf("%d blocked", total)) {
+						t.Fatalf("unexpected %s report: %s\n%s", selection.scope, human, diag)
+					}
+					for i, id := range selection.ids {
+						c := r.Checks[i]
+						if c.ID != id || c.Status != "blocked" || c.ExitCode != nil || c.Signal != 0 ||
+							!strings.Contains(human, fmt.Sprintf("%q  blocked", id)) {
+							t.Fatalf("unexpected outcome for %s: %+v\n%s", id, c, human)
+						}
+					}
+				}
+				// A failed diagnostic must not suppress a writable report.
+				args := append([]string{"-c", `exec strace "$@" 2>/dev/full`, "sh"}, trace...)
+				human, _ := invoke(t, "/bin/sh", root, 4, append(args, "check", "unit")...)
+				if !strings.Contains(human, `"unit"  blocked`) || !strings.Contains(human, "0/1 passed") {
+					t.Fatalf("lost report with unwritable stderr: %s", human)
+				}
+				noCalls(t, root)
+			})
+		}
+	})
+
 	t.Run("descriptor exhaustion during setup", func(t *testing.T) {
 		// Limit only the installed CLI. Linux stdio and Go's poller use
 		// five descriptors. Both output pipes fit at nine, but starting
@@ -237,7 +296,7 @@ command = ["./engineering.toml"]
 				root := consumer(t, mixed)
 				out, _ := invoke(t, "/bin/sh", root, 4, "-c", limited, "sh", tc.limit, cli, "verify", "--format=json")
 				r := decode(t, out)
-				if r.ExitCode != 4 || r.Summary.Total != 2 || r.Summary.Incomplete != 2 || len(r.Checks) != 2 {
+				if r.ExitCode != 4 || r.Message != "" || r.Summary.Total != 2 || r.Summary.Incomplete != 2 || len(r.Checks) != 2 {
 					t.Fatalf("lost setup failure or independent check: %s", out)
 				}
 				for _, c := range r.Checks {
@@ -250,9 +309,7 @@ command = ["./engineering.toml"]
 				if !strings.Contains(human, r.Checks[1].Message) || !strings.Contains(human, "(exit 4)") {
 					t.Fatalf("missing setup diagnostic: %s", human)
 				}
-				if _, err := os.Stat(filepath.Join(root, "calls")); !os.IsNotExist(err) {
-					t.Fatalf("unexpected command execution: %v", err)
-				}
+				noCalls(t, root)
 			})
 		}
 	})
