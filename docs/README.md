@@ -2,6 +2,8 @@
 
 Read the [engineering architecture](engineering-architecture.md) for the system as a whole and the [experimental evidence](evidence.md) for the limits of the observations.
 
+The [verification specification](../specs/verification.md) applies these decisions to individual submissions. Use the [review exercises](../testdata/acceptance/cases.md) to compare a local result with an independent verdict.
+
 | Record | Standing | Decision owner |
 |---|---|---|
 | [ADR-001 · Keep consumers independently verifiable](decisions/001-keep-consumers-independent.md) | Accepted for planning through the approved engineering intent | Vramlot owner |
