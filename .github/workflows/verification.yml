@@ -1,0 +1,59 @@
+name: Verification rehearsal
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  contract:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 12
+    env:
+      VRAMLOT_SUBMISSION: ${{ github.event.pull_request.head.sha || github.sha }}
+      CONTROLLER: 75ec601a592f6170ab07e3a79a81863d13d10d48
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [consumers, controls]
+    steps:
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.3'
+          cache: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26.13.0'
+          package-manager-cache: false
+      - name: Fetch public source without credentials
+        run: |
+          git init -q
+          git fetch --no-tags https://github.com/stanimirivanov/vramlot-engineering.git "$CONTROLLER" "$VRAMLOT_SUBMISSION"
+          git checkout --quiet --detach "$CONTROLLER"
+          test "$(git rev-parse HEAD)" = "$CONTROLLER"
+          go mod download
+          go mod verify
+      - name: Exercise installed contract
+        env:
+          SUITE: ${{ matrix.suite }}
+          VRAMLOT_EVIDENCE: ${{ runner.temp }}/evidence
+        run: |
+          umask 022
+          case "$SUITE" in
+            consumers) cases='^(ui|platform)$'; required='ui platform' ;;
+            controls) cases='^controls$'; required='omission interruption replacement evaluator stale baseline evidence' ;;
+            *) exit 2 ;;
+          esac
+          go test -tags rehearsal -count=1 -v -timeout=8m -run "^TestCleanRunner$/$cases" ./cmd/vramlot-eng
+          for name in $required; do
+            test -s "$VRAMLOT_EVIDENCE/$name/decision.json"
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: evidence-${{ matrix.suite }}
+          path: ${{ runner.temp }}/evidence
+          if-no-files-found: error
+          retention-days: 7
