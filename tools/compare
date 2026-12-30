@@ -27,6 +27,10 @@ for name in platform ui omission interruption replacement evaluator stale baseli
     for dir in "$local_dir" "$hosted"; do
         [[ -f $dir/report.stderr && -f $dir/decision.stderr ]]
         [[ $(<"$dir/decision.exit") == "$expected" ]]
+        # A combined stream can have three objects even when one file is empty.
+        for document in "$report" decision.json observation.json; do
+            jq -es 'length == 1 and (.[0] | type) == "object"' "$dir/$document" >/dev/null
+        done
         jq -es --argjson exit "$(cat "$dir/report.exit")" --argjson decision "$expected" '
           . as [$r,$d,$o] |
           length == 3 and $r.command == "verify" and $r.scope == "full" and

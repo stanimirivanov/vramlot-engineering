@@ -69,6 +69,26 @@ func TestCleanRunner(t *testing.T) {
 		})
 	}
 	t.Run("controls", c.controls)
+	t.Run("compare", func(t *testing.T) {
+		// Local full runs have both suites. Neither individual hosted job
+		// can compare its own results with the other job.
+		copyDir := t.TempDir()
+		if err := os.CopyFS(copyDir, os.DirFS(dir)); err != nil {
+			t.Fatal(err)
+		}
+		compare := func() error {
+			return exec.CommandContext(t.Context(), "../../tools/compare", dir, copyDir, copyDir).Run()
+		}
+		if err := compare(); err != nil {
+			t.Fatal(err)
+		}
+		ui := filepath.Join(copyDir, "ui")
+		save(t, ui, "report.json", readFixture(t, ui, "report.json")+readFixture(t, ui, "decision.json"))
+		save(t, ui, "decision.json", " \n")
+		if compare() == nil {
+			t.Fatal("accepted a decision appended to the report with an empty decision file")
+		}
+	})
 }
 
 type controller struct {
