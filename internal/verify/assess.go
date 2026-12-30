@@ -14,6 +14,7 @@ const (
 // Outcome records one selected check. A missing exit code means that the
 // process never started or was terminated by a signal.
 type Outcome struct {
+	Tool               *Tool  `json:"tool,omitempty"`
 	ID                 string `json:"id"`
 	Status             string `json:"status"`
 	ExitCode           *int   `json:"exitCode,omitempty"`
@@ -83,12 +84,17 @@ func assessCheck(c Check, obs observation) Outcome {
 }
 
 // Assess computes the local process status for the selected scope only.
-func Assess(selected []Check, outcomes []Outcome) (Summary, int) {
+func Assess(selected []Check, outcomes []Outcome, inputs *Inputs) (Summary, int) {
 	s := Summary{Total: len(selected)}
-	evidenceGap := s.Total == 0 || s.Total != len(outcomes)
-	malfunction := false
+	evidenceGap := s.Total == 0 || s.Total != len(outcomes) || inputs == nil ||
+		inputs.Revision == "" || inputs.SourceSHA256 == "" || inputs.ManifestSHA256 == "" ||
+		inputs.PlanSHA256 == "" || inputs.Git.missing("git") || len(inputs.Issues) > 0
+	malfunction := inputs != nil && inputs.HarnessFailure
 	for i, o := range outcomes {
 		if i >= s.Total || o.ID != selected[i].ID || o.CleanupUnconfirmed || o.OutputIncomplete {
+			evidenceGap = true
+		}
+		if o.ExitCode != nil && i < len(selected) && (len(selected[i].Command) == 0 || o.Tool.missing(selected[i].Command[0])) {
 			evidenceGap = true
 		}
 		switch o.Status {

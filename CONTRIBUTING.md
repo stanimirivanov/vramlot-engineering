@@ -13,7 +13,7 @@ git ls-files -- specs/
 ```
 
 1. Read the issue’s scope, blockers, acceptance criteria and verification steps. Name the outcome and the work you will leave untouched. Use the [ownership table](docs/engineering-architecture.md#ownership) to check which repository owns each part. If a dependency is open, identify what can proceed independently.
-2. Look under `specs/` for the capability and check its approval status. Start with [plan inspection](specs/plan.md), [local execution](specs/execution.md) or the [completeness rule and reference inventory](specs/verification.md). Record any missing requirement or pending decision. The [architecture](docs/engineering-architecture.md) describes the design. The [decision register](docs/README.md) identifies accepted constraints.
+2. Look under `specs/` for the capability and check its approval status. Start with [plan inspection](specs/plan.md), [local execution](specs/execution.md), [input identity](specs/inputs.md) or the [completeness rule and reference inventory](specs/verification.md). Record any missing requirement or pending decision. The [architecture](docs/engineering-architecture.md) describes the design. The [decision register](docs/README.md) identifies accepted constraints.
 3. For routine work, use the issue and direct evidence. If a change needs a new behavior decision or would weaken a requirement, take that question to the Vramlot owner before implementing the affected part. Continue independent work within scope.
 
 For example, an issue to explain a focused pass can be verified against the [worked examples](docs/engineering-architecture.md#how-acceptance-works). Changing which checks count as complete would require a separate decision.
@@ -37,7 +37,7 @@ If any command fails, stop and investigate without discarding local work. Compar
 
 ## Check the change
 
-Use Go 1.24 or later. Run `go mod download` from the repository root while online to populate an empty module cache. Then check the module and exercise the installed CLI.
+Use Go 1.24 or later and Git with `rev-parse --path-format=absolute` support. Run `go mod download` from the repository root while online to populate an empty module cache. Then check the module and exercise the installed CLI.
 
 ```sh
 go mod verify
@@ -48,7 +48,9 @@ go test -count=1 ./...
 
 Expect no paths from `gofmt`. The command tests install into a temporary directory and check that planning leaves a marker file absent. Execution tests build `./testdata/consumer` as a native tool for temporary checkouts. They use Linux process cleanup, a loopback listener and `/dev/full` to exercise cancellation and report failures.
 
-The installed CLI tests for global setup failures use `strace` to deny root entry and child cleanup setup in separate runs. They require permission to trace a child process and skip if `strace` is absent. Run `go test -count=1 -v -run TestExecution/global_setup_failure ./cmd/vramlot-eng` to confirm both cases ran.
+Input tests create temporary Git commits with a test identity. The ignored-source regression runs a small Go program offline. Run the suite as an ordinary user to exercise the unreadable-file case. Root skips that case.
+
+The installed CLI tests for setup failures use `strace` to deny root entry, child cleanup setup and metadata pipe creation in separate runs. They require permission to trace a child process and skip if `strace` is absent. Run `go test -count=1 -v -run 'TestExecution/global_setup_failure|TestInputs/metadata_pipe' ./cmd/vramlot-eng` to confirm the cases ran.
 
 For a documentation change, follow the affected links and headings from the README, try the reader’s task and compare the result with each acceptance criterion.
 

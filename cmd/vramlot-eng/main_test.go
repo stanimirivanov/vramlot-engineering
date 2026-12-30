@@ -15,6 +15,10 @@ import (
 	"time"
 )
 
+type toolIdentity struct {
+	Path, Version, SHA256 string
+}
+
 type response struct {
 	SchemaVersion      int
 	EngineeringVersion string
@@ -24,7 +28,14 @@ type response struct {
 	Root               string
 	ManifestSchema     int
 	Scope              string
-	Summary            struct {
+	Inputs             struct {
+		Revision, SourceSHA256, PlanSHA256, ManifestSHA256 string
+		Files                                              int
+		Issues                                             []string
+		HarnessFailure                                     bool
+		Git                                                toolIdentity
+	}
+	Summary struct {
 		Total, Passed, Failed, Incomplete, Blocked, TimedOut, Interrupted int
 	}
 	Checks []struct {
@@ -32,6 +43,7 @@ type response struct {
 		ExitCode            *int
 		Signal              int
 		OutputIncomplete    bool
+		Tool                *toolIdentity
 	}
 	Plan []struct {
 		ID            string

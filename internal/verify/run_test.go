@@ -9,7 +9,8 @@ import (
 
 func TestRunMissingRoot(t *testing.T) {
 	selected := []verify.Check{{ID: "unit"}, {ID: "integration", After: "unit"}}
-	outcomes, err := verify.Run(t.Context(), filepath.Join(t.TempDir(), "missing"), selected)
+	plan := verify.Plan{Root: filepath.Join(t.TempDir(), "missing"), Checks: selected}
+	outcomes, _, err := plan.Run(t.Context(), selected)
 	if err == nil || len(outcomes) != 2 {
 		t.Fatalf("want two blocked checks and a setup error, got %+v, %v", outcomes, err)
 	}

@@ -15,6 +15,7 @@ import (
 )
 
 func TestExecution(t *testing.T) {
+	isolateGit(t)
 	cli := installCLI(t)
 	native := filepath.Join(t.TempDir(), "native")
 	if out, err := exec.Command("go", "build", "-o", native, "../../testdata/consumer").CombinedOutput(); err != nil {
@@ -22,23 +23,31 @@ func TestExecution(t *testing.T) {
 	}
 	consumer := func(t *testing.T, checks string) string {
 		t.Helper()
-		root := consumerRoot(t)
-		if err := os.Symlink(native, filepath.Join(root, "native")); err != nil {
+		// Keep the fixture's call log and listener coordination outside
+		// the checkout. Their writes must not look like source changes.
+		state := t.TempDir()
+		t.Setenv("VRAMLOT_TEST_STATE", state)
+		root := filepath.Join(state, "checkout")
+		if err := os.Mkdir(root, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Link(native, filepath.Join(root, "native")); err != nil {
 			t.Fatal(err)
 		}
 		manifest(t, root, "schema = 1\n"+checks)
+		commitConsumer(t, root)
 		return root
 	}
 	calls := func(t *testing.T, root, want string) {
 		t.Helper()
-		got, err := os.ReadFile(filepath.Join(root, "calls"))
+		got, err := os.ReadFile(filepath.Join(filepath.Dir(root), "calls"))
 		if err != nil || string(got) != want {
 			t.Fatalf("calls = %q (%v), want %q", got, err, want)
 		}
 	}
 	noCalls := func(t *testing.T, root string) {
 		t.Helper()
-		if _, err := os.Stat(filepath.Join(root, "calls")); !os.IsNotExist(err) {
+		if _, err := os.Stat(filepath.Join(filepath.Dir(root), "calls")); !os.IsNotExist(err) {
 			t.Fatalf("unexpected command execution: %v", err)
 		}
 	}
@@ -124,13 +133,14 @@ command = ["probe", "fail"]
 				t.Fatal(err)
 			}
 		}
-		if err := os.Symlink(native, filepath.Join(root, "bin", "probe")); err != nil {
+		if err := os.Link(native, filepath.Join(root, "bin", "probe")); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(fallback, "probe"), []byte("#!/bin/sh\necho fallback >> calls\n"), 0700); err != nil {
+		if err := os.WriteFile(filepath.Join(fallback, "probe"), []byte("#!/bin/sh\necho fallback >> \"$VRAMLOT_TEST_STATE/calls\"\n"), 0700); err != nil {
 			t.Fatal(err)
 		}
-		t.Setenv("PATH", "./bin:"+fallback)
+		path := os.Getenv("PATH")
+		t.Setenv("PATH", "./bin:"+fallback+":"+path)
 		for _, dir := range []string{root, src} {
 			out, _ := invoke(t, cli, dir, 3, "verify", "--format=json")
 			if r := decode(t, out); len(r.Checks) != 1 || r.Checks[0].Status != "incomplete" || r.Checks[0].ExitCode != nil {
@@ -138,7 +148,7 @@ command = ["probe", "fail"]
 			}
 		}
 		invoke(t, cli, src, 3, "--root", root, "check", "probe")
-		t.Setenv("PATH", filepath.Join(root, "bin")+":"+fallback)
+		t.Setenv("PATH", filepath.Join(root, "bin")+":"+fallback+":"+path)
 		invoke(t, cli, src, 1, "verify")
 		calls(t, root, "fail\n")
 	})
@@ -335,9 +345,7 @@ command = ["./engineering.toml"]
 			if r := decode(t, out); r.ExitCode != 2 || !strings.Contains(r.Message, strings.Split(bad, "=")[0]) {
 				t.Errorf("unexpected diagnostic for %s: %s", bad, out)
 			}
-			if _, err := os.Stat(filepath.Join(root, "calls")); !os.IsNotExist(err) {
-				t.Fatalf("ran a partial plan for %s: %v", bad, err)
-			}
+			noCalls(t, root)
 		}
 	})
 
@@ -533,7 +541,7 @@ func interruptCheck(t *testing.T, cli, root string, sig os.Signal, ready func(in
 	}
 	// Wait for the listener and the requested interruption point.
 	for {
-		if _, err := os.Stat(filepath.Join(root, "ready")); err == nil {
+		if _, err := os.Stat(filepath.Join(filepath.Dir(root), "ready")); err == nil {
 			leader, _, _, _ := listenerInfo(t, root)
 			if ready == nil || ready(leader) {
 				break
@@ -563,7 +571,7 @@ func exited(pid int) bool {
 
 func listenerInfo(t *testing.T, root string) (leader, parent, child int, address string) {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join(root, "ready"))
+	data, err := os.ReadFile(filepath.Join(filepath.Dir(root), "ready"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -575,7 +583,7 @@ func listenerInfo(t *testing.T, root string) (leader, parent, child int, address
 
 func assertStopped(t *testing.T, root string) {
 	t.Helper()
-	if _, err := os.Stat(filepath.Join(root, "late")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(filepath.Dir(root), "late")); !os.IsNotExist(err) {
 		t.Errorf("helper ran after cancellation: %v", err)
 	}
 	leader, parent, child, address := listenerInfo(t, root)

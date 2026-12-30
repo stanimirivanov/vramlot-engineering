@@ -18,9 +18,10 @@ const manifestSchema = 1
 const maxTimeoutMS = 60_000
 
 type Plan struct {
-	Root   string
-	Schema int
-	Checks []Check
+	Root           string
+	Schema         int
+	Checks         []Check
+	manifestSHA256 string
 }
 
 type Check struct {
@@ -75,7 +76,7 @@ func LoadPlan(explicitRoot string) (*Plan, error) {
 			return nil, fmt.Errorf("%s: unknown field %q", path, field.String())
 		}
 	}
-	plan := &Plan{Root: root}
+	plan := &Plan{Root: root, manifestSHA256: digest(data)}
 	if !meta.IsDefined("schema") {
 		return nil, fmt.Errorf("%s: missing schema, expected schema = %d", path, manifestSchema)
 	}

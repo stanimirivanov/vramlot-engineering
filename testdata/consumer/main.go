@@ -8,13 +8,18 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
 )
 
+func state(name string) string {
+	return filepath.Join(os.Getenv("VRAMLOT_TEST_STATE"), name)
+}
+
 func main() {
-	f, err := os.OpenFile("calls", os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+	f, err := os.OpenFile(state("calls"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
 	if err != nil {
 		panic(err)
 	}
@@ -73,7 +78,7 @@ func main() {
 			}
 		case "linger", "late", "nested", "orphan", "detached-orphan", "writer":
 			for {
-				if _, err := os.Stat("ready"); err == nil {
+				if _, err := os.Stat(state("ready")); err == nil {
 					if len(os.Args) > 2 && os.Args[2] == "fail" {
 						os.Exit(23)
 					}
@@ -105,10 +110,10 @@ func main() {
 			signal.Ignore(syscall.SIGPIPE)
 		}
 		ready := fmt.Sprintf("%s %d %d %s", leader, parent, os.Getpid(), ln.Addr())
-		if err := os.WriteFile("ready.tmp", []byte(ready), 0600); err != nil {
+		if err := os.WriteFile(state("ready.tmp"), []byte(ready), 0600); err != nil {
 			panic(err)
 		}
-		if err := os.Rename("ready.tmp", "ready"); err != nil {
+		if err := os.Rename(state("ready.tmp"), state("ready")); err != nil {
 			panic(err)
 		}
 		// Record a side effect as soon as the helper observes teardown.
@@ -136,7 +141,7 @@ func main() {
 			time.Sleep(8 * time.Second) // Safety bound if the CLI fails to stop the tree.
 			return
 		}
-		if err := os.WriteFile("late", []byte("ran"), 0600); err != nil {
+		if err := os.WriteFile(state("late"), []byte("ran"), 0600); err != nil {
 			panic(err)
 		}
 	default:
