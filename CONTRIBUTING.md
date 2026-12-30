@@ -1,6 +1,6 @@
 # Contributing to Vramlot Engineering
 
-Start with a clone of `stanimirivanov/vramlot-engineering`, Git and the issue text. You can inspect the checkout and run the local checks offline. Use GitHub to confirm current scope, dependencies and existing work before delivery.
+Start with a clone of `stanimirivanov/vramlot-engineering`, Git and the issue text. You can inspect the checkout offline. Building and testing offline also require a local Go toolchain and the module dependencies in its cache. Use GitHub to confirm current scope, dependencies and existing work before delivery.
 
 ## Bound the change
 
@@ -13,7 +13,7 @@ git ls-files -- specs/
 ```
 
 1. Read the issue’s scope, blockers, acceptance criteria and verification steps. Name the outcome and the work you will leave untouched. Use the [ownership table](docs/engineering-architecture.md#ownership) to check which repository owns each part. If a dependency is open, identify what can proceed independently.
-2. Look under `specs/` for the capability and check its approval status. For verification, start with the [completeness rule and proposed inventory](specs/verification.md). Record any missing requirement or pending decision. The [architecture](docs/engineering-architecture.md) describes the design. The [decision register](docs/README.md) identifies accepted constraints.
+2. Look under `specs/` for the capability and check its approval status. Start with [plan inspection](specs/plan.md) or the [completeness rule and reference inventory](specs/verification.md). Record any missing requirement or pending decision. The [architecture](docs/engineering-architecture.md) describes the design. The [decision register](docs/README.md) identifies accepted constraints.
 3. For routine work, use the issue and direct evidence. If a change needs a new behavior decision or would weaken a requirement, take that question to the Vramlot owner before implementing the affected part. Continue independent work within scope.
 
 For example, an issue to explain a focused pass can be verified against the [worked examples](docs/engineering-architecture.md#how-acceptance-works). Changing which checks count as complete would require a separate decision.
@@ -37,7 +37,16 @@ If any command fails, stop and investigate without discarding local work. Compar
 
 ## Check the change
 
-The [current checkout](README.md) contains documentation. The planned `vramlot-eng` commands are unavailable. For a documentation change, follow the affected links and headings from the README, try the reader’s task and compare the result with each acceptance criterion.
+Use Go 1.24 or later. Run `go mod download` from the repository root while online to populate an empty module cache. Then check the module and exercise the installed CLI.
+
+```sh
+go mod verify
+gofmt -l cmd internal
+go vet ./...
+go test -count=1 ./...
+```
+
+Expect no paths from `gofmt`. The command tests install into a temporary directory, invoke that binary from separate directories and check that planning leaves a marker file absent. For a documentation change, follow the affected links and headings from the README, try the reader’s task and compare the result with each acceptance criterion.
 
 Review the staged content and check whitespace before committing.
 
