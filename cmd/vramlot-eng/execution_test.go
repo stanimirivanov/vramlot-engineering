@@ -611,7 +611,12 @@ func assertStopped(t *testing.T, root string) {
 		t.Errorf("helper ran after cancellation: %v", err)
 	}
 	leader, parent, child, address := listenerInfo(t, root)
-	for _, pid := range []int{leader, parent, child} {
+	assertReleased(t, address, leader, parent, child)
+}
+
+func assertReleased(t *testing.T, address string, pids ...int) {
+	t.Helper()
+	for _, pid := range pids {
 		if err := syscall.Kill(pid, 0); err != syscall.ESRCH {
 			t.Errorf("process %d still present: %v", pid, err)
 		}

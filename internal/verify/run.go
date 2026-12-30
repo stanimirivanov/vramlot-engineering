@@ -79,7 +79,8 @@ func (p *Plan) Run(ctx context.Context, selected []Check) ([]Outcome, *Inputs, e
 					o = Outcome{ID: c.ID, Status: incomplete, Tool: tool, Message: current.Message}
 					break
 				}
-				cmd.Env = append(os.Environ(), "VRAMLOT_PROVIDER="+inputs.Provider.Path)
+				cmd.Env = append(os.Environ(), "VRAMLOT_PROVIDER="+inputs.Provider.Path,
+					"VRAMLOT_PROVIDER_SHA256="+inputs.Provider.Pin.SHA256)
 			}
 			obs := runCheck(ctx, root, c, cmd)
 			o = assessCheck(c, obs)

@@ -18,3 +18,11 @@ requiredTests = [
   "sorts the collection without changing availability",
   "refuses missing values and ill-typed flags",
 ]
+
+[[checks]]
+id = "integration"
+command = ["node", "--test-reporter=tap", "integration.test.mjs"]
+requiresProvider = true
+timeoutMs = 10000
+testSource = "integration.test.mjs"
+requiredTests = ["both provider input orders preserve availability"]

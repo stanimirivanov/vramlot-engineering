@@ -56,6 +56,8 @@ Run `go test -count=1 -run TestGoProvider ./cmd/vramlot-eng` to exercise the [pr
 
 Run `go test -count=1 -run TestProvider ./cmd/vramlot-eng` for [provider preparation](specs/provider.md). The tests use temporary executable fixtures and require Node to launch a child process. The sample artifact recipe separately identifies the Go version used for its digest.
 
+Run `go test -count=1 -v -run TestIntegration ./cmd/vramlot-eng` for [loopback integration](specs/provider.md#verify-the-client-contract). The tests build a local Go provider and use a separate test double for lifecycle controls I01–I07. The interruption and concurrency cases wait for the second request, then check process exit and port release separately.
+
 The installed CLI tests for setup failures use `strace` to deny root entry, child cleanup setup and metadata pipe creation in separate runs. They require permission to trace a child process and skip if `strace` is absent. Run `go test -count=1 -v -run 'TestExecution/global_setup_failure|TestInputs/metadata_pipe' ./cmd/vramlot-eng` to confirm the cases ran.
 
 For a documentation change, follow the affected links and headings from the README, try the reader’s task and compare the result with each acceptance criterion.

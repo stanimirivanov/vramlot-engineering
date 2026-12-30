@@ -45,13 +45,29 @@ node --test-reporter=tap client.test.mjs
 "$cli" verify
 ```
 
-Both preparation calls should show `ready` with the same digest. The second call needs no source. The UI currently declares two independent checks. Its 2/2 pass leaves [integration](verification.md#first-inventory) open.
+Both preparation calls should show `ready` with the same digest. The second call needs no source. Expect 3/3 for the full UI run, including [integration](verification.md#first-inventory).
+
+## Verify the client contract
+
+From the prepared UI checkout, use `"$cli" check integration --format json`. Compare the observed provider digest in `inputs.provider.sha256` with the selected digest. The check’s `tool` identifies Node. The provider and engineering executable have separate identities.
+
+To see native diagnostics without the CLI, supply the absolute path and independently obtained digest. For this fixture the [pinned sample](../testdata/ui/engineering.toml) uses the following values.
+
+```sh
+VRAMLOT_PROVIDER="$PWD/.vramlot/provider-v1" \
+VRAMLOT_PROVIDER_SHA256=426fe2ba28a3ef19f34a5f777042189b9a65a27a58235e206d3cee9e643f0bb6 \
+node --test-reporter=tap integration.test.mjs
+```
+
+The [native test](../testdata/ui/integration.test.mjs) checks the selected bytes before launch. It takes the loopback port only from its own provider’s startup line and ignores inherited endpoints. It requests `/resources` and `/resources?order=reverse`, checks that both orders occurred and requires the client to return available `resource-001` followed by unavailable `resource-002` each time. HTTP 200 without a `resources` array fails the assertion.
+
+The provider has two seconds to announce a port. The two requests share a four-second deadline. The CLI bounds the whole check at ten seconds. An unavailable service or premature exit skips the contract assertion with a native diagnostic and nonzero process exit. The CLI returns 3 for incomplete evidence. A failed assertion returns 1. On interruption the run returns 130. The native test stops its provider on exit. The CLI also owns [process tree cleanup](execution.md#read-the-result).
 
 ## Declare a dependency
 
 Use the optional `[provider]` table in schema 1. The public fields `version`, `target`, `path` and `sha256` are strings. The target is `linux/amd64`. The digest is 64 lowercase hexadecimal characters. Use a single filename inside the checkout’s `.vramlot` directory, relative to the consumer root or absolute. Version labels and filenames begin with an ASCII letter or digit and may also contain dots, underscores, plus signs and hyphens. Choose a separate filename for an upgrade to preserve the previous selection.
 
-Set `requiresProvider = true` on each check that uses the provider. The CLI checks availability before the run, again before starting that check and at the end. The check receives the selected absolute path in `VRAMLOT_PROVIDER`, replacing any inherited value. Invoke that exact path. Neither selection nor preparation searches `PATH`. Independent checks can run with a missing or incorrect provider. The [source walk](inputs.md#supported-checkout) still includes ignored files and reports unsafe entries and changes during the run.
+Set `requiresProvider = true` on each check that uses the provider. The CLI checks availability before the run, again before starting that check and at the end. The check receives the selected absolute path in `VRAMLOT_PROVIDER` and expected digest in `VRAMLOT_PROVIDER_SHA256`, replacing inherited values. Invoke that exact path. Neither selection nor preparation searches `PATH`. Independent checks can run with a missing or incorrect provider. The [source walk](inputs.md#supported-checkout) still includes ignored files and reports unsafe entries and changes during the run.
 
 ## Diagnose and recover
 
