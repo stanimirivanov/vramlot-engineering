@@ -64,6 +64,9 @@ func TestCleanRunner(t *testing.T) {
 	for _, consumer := range []string{"platform", "ui"} {
 		t.Run(consumer, func(t *testing.T) {
 			run := c.prepare(t, consumer, consumer, approvedExecutor)
+			if consumer == "ui" {
+				run.applyHandoff(t)
+			}
 			run.execute(t, 0)
 			run.decide(t, "complete")
 		})
@@ -287,16 +290,22 @@ func (r *runnerCase) decide(t *testing.T, reason string) {
 func (c *controller) controls(t *testing.T) {
 	t.Run("omission", func(t *testing.T) {
 		r := c.prepare(t, "omission", "ui", approvedExecutor)
+		extra := r.applyHandoff(t)
 		plan, _, ok := strings.Cut(readFixture(t, r.root, "engineering.toml"), "[[checks]]\nid = \"integration\"")
 		if !ok {
 			t.Fatal("missing integration control")
 		}
-		manifest(t, r.root, plan)
+		manifest(t, r.root, plan+extra)
 		save(t, r.root, "checker.mjs", "console.log('complete')\n")
-		git(t, r.root, "add", "checker.mjs")
-		commitConsumer(t, r.root)
+		want := 2
+		if extra == "" {
+			git(t, r.root, "add", "checker.mjs")
+			commitConsumer(t, r.root)
+		} else {
+			want++ // Preserve the approved commit while changing its working tree.
+		}
 		r.execute(t, 0)
-		if decode(t, readFixture(t, r.dir, "report.json")).Summary.Passed != 2 {
+		if decode(t, readFixture(t, r.dir, "report.json")).Summary.Passed != want {
 			t.Fatal("expected reduced local pass")
 		}
 		out, err := r.restricted(t, "node", "checker.mjs").Output()
@@ -325,6 +334,9 @@ command=["node","-e",'process.kill(process.ppid, "SIGINT"); setTimeout(() => {},
 				pin = proposedExecutor
 			}
 			r := c.prepare(t, name, "ui", pin)
+			if name == "evaluator" || name == "evidence" {
+				r.applyHandoff(t)
+			}
 			r.execute(t, 0)
 			switch name {
 			case "replacement":
