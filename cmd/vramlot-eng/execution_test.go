@@ -208,17 +208,33 @@ command = ["./native", "pass", "unexpected"]
 		calls(t, root, "fail\npass\n")
 	})
 
-	t.Run("output pipe setup failure", func(t *testing.T) {
-		// Limit only the installed CLI. With stdio and Go's two Linux
-		// poll descriptors open, leave room for zero or one complete pipe.
+	t.Run("non-executable tool remains incomplete", func(t *testing.T) {
+		root := consumer(t, `[[checks]]
+id = "tool"
+command = ["./engineering.toml"]
+`)
+		out, _ := invoke(t, cli, root, 3, "verify", "--format=json")
+		r := decode(t, out)
+		if r.ExitCode != 3 || len(r.Checks) != 1 || r.Checks[0].Status != "incomplete" ||
+			r.Checks[0].ExitCode != nil || !strings.Contains(r.Checks[0].Message, "cannot start") {
+			t.Fatalf("unexpected native startup report: %s", out)
+		}
+	})
+
+	t.Run("descriptor exhaustion during setup", func(t *testing.T) {
+		// Limit only the installed CLI. Linux stdio and Go's poller use
+		// five descriptors. Both output pipes fit at nine, but starting
+		// the child still needs stdin and the process launch pipe.
 		const limited = `ulimit -n "$1" && shift && exec "$@"`
-		for _, tc := range []struct{ limit, stream string }{
-			{"6", "stdout"},
-			{"7", "stderr"},
+		for _, tc := range []struct{ limit, want string }{
+			{"6", "cannot create stdout pipe"},
+			{"7", "cannot create stderr pipe"},
+			{"9", "cannot prepare child process"},
+			{"10", "cannot prepare child process"},
+			{"11", "cannot prepare child process"},
 		} {
-			t.Run(tc.stream, func(t *testing.T) {
+			t.Run("limit "+tc.limit, func(t *testing.T) {
 				root := consumer(t, mixed)
-				want := "cannot create " + tc.stream + " pipe"
 				out, _ := invoke(t, "/bin/sh", root, 4, "-c", limited, "sh", tc.limit, cli, "verify", "--format=json")
 				r := decode(t, out)
 				if r.ExitCode != 4 || r.Summary.Total != 2 || r.Summary.Incomplete != 2 || len(r.Checks) != 2 {
@@ -226,8 +242,8 @@ command = ["./native", "pass", "unexpected"]
 				}
 				for _, c := range r.Checks {
 					if c.Status != "incomplete" || c.ExitCode != nil || c.Signal != 0 || c.OutputIncomplete ||
-						!strings.Contains(c.Message, want) || !strings.Contains(c.Message, syscall.EMFILE.Error()) {
-						t.Fatalf("unexpected pipe failure: %+v", c)
+						!strings.Contains(c.Message, tc.want) || !strings.Contains(c.Message, syscall.EMFILE.Error()) {
+						t.Fatalf("unexpected setup failure: %+v", c)
 					}
 				}
 				human, _ := invoke(t, "/bin/sh", root, 4, "-c", limited, "sh", tc.limit, cli, "check", "unit")

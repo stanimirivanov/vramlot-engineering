@@ -87,7 +87,7 @@ func runCheck(parent context.Context, root string, c Check) observation {
 }
 
 // Cmd.Wait prioritizes a nonzero exit over a pipe error. Own the pipes so
-// both facts survive. Return any pipe setup error or the cancellation
+// both facts survive. Return any harness setup error or the cancellation
 // cause observed before reaping.
 func runWithOutput(ctx context.Context, cmd *exec.Cmd, obs *observation) error {
 	stdout, outWriter, err := os.Pipe()
@@ -109,6 +109,12 @@ func runWithOutput(ctx context.Context, cmd *exec.Cmd, obs *observation) error {
 	if err != nil {
 		stdout.Close()
 		stderr.Close()
+		// Start still needs descriptors for stdin and process creation.
+		// Report the system error without exposing command details.
+		var errno syscall.Errno
+		if errors.As(err, &errno) && (errno == syscall.EMFILE || errno == syscall.ENFILE) {
+			return fmt.Errorf("cannot prepare child process (%w)", errno)
+		}
 		return ctx.Err()
 	}
 
