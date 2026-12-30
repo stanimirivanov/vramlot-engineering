@@ -1,4 +1,4 @@
-// Package verify resolves a consumer's declared checks without running them.
+// Package verify resolves, executes and assesses a consumer's declared checks.
 package verify
 
 import (
@@ -15,6 +15,7 @@ import (
 
 const manifestName = "engineering.toml"
 const manifestSchema = 1
+const maxTimeoutMS = 60_000
 
 type Plan struct {
 	Root   string
@@ -23,8 +24,10 @@ type Plan struct {
 }
 
 type Check struct {
-	ID      string
-	Command []string
+	ID        string
+	Command   []string
+	After     string
+	TimeoutMS int
 }
 
 func LoadPlan(explicitRoot string) (*Plan, error) {
@@ -67,7 +70,7 @@ func LoadPlan(explicitRoot string) (*Plan, error) {
 			field = key[:2]
 		}
 		switch field.String() {
-		case "schema", "checks", "checks.id", "checks.command":
+		case "schema", "checks", "checks.id", "checks.command", "checks.after", "checks.timeoutMs":
 		default:
 			return nil, fmt.Errorf("%s: unknown field %q", path, field.String())
 		}
@@ -129,8 +132,10 @@ func decodeChecks(meta *toml.MetaData, raw toml.Primitive) ([]Check, error) {
 	checks := make([]Check, len(entries))
 	for i, entry := range entries {
 		var fields struct {
-			ID      toml.Primitive `toml:"id"`
-			Command toml.Primitive `toml:"command"`
+			ID        toml.Primitive  `toml:"id"`
+			Command   toml.Primitive  `toml:"command"`
+			After     *toml.Primitive `toml:"after"`
+			TimeoutMS *toml.Primitive `toml:"timeoutMs"`
 		}
 		if err := meta.PrimitiveDecode(entry, &fields); err != nil {
 			return nil, fmt.Errorf("check %d must be a table", i+1)
@@ -140,6 +145,17 @@ func decodeChecks(meta *toml.MetaData, raw toml.Primitive) ([]Check, error) {
 		}
 		if err := meta.PrimitiveDecode(fields.Command, &checks[i].Command); err != nil {
 			return nil, fmt.Errorf("check %d: command must be an array of strings", i+1)
+		}
+		if fields.After != nil {
+			if err := meta.PrimitiveDecode(*fields.After, &checks[i].After); err != nil || checks[i].After == "" {
+				return nil, fmt.Errorf("check %d: after must name the preceding check", i+1)
+			}
+		}
+		checks[i].TimeoutMS = maxTimeoutMS
+		if fields.TimeoutMS != nil {
+			if err := meta.PrimitiveDecode(*fields.TimeoutMS, &checks[i].TimeoutMS); err != nil || checks[i].TimeoutMS < 1 || checks[i].TimeoutMS > maxTimeoutMS {
+				return nil, fmt.Errorf("check %d: timeoutMs must be an integer from 1 to %d", i+1, maxTimeoutMS)
+			}
 		}
 	}
 	return checks, nil
@@ -159,6 +175,9 @@ func (p *Plan) validate() error {
 		}
 		if seen[check.ID] {
 			return fmt.Errorf("duplicate check id %q", check.ID)
+		}
+		if check.After != "" && (i == 0 || p.Checks[i-1].ID != check.After) {
+			return fmt.Errorf("check %q: after must name the preceding check", check.ID)
 		}
 		seen[check.ID] = true
 		if len(check.Command) == 0 || strings.TrimSpace(check.Command[0]) == "" || strings.ContainsFunc(check.Command[0], unicode.IsControl) {
