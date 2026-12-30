@@ -21,6 +21,7 @@ type Outcome struct {
 	DurationMS         int64  `json:"durationMs"`
 	Message            string `json:"message,omitempty"`
 	CleanupUnconfirmed bool   `json:"cleanupUnconfirmed,omitempty"`
+	OutputIncomplete   bool   `json:"outputIncomplete,omitempty"`
 	StdoutBytes        int64  `json:"-"`
 	StderrBytes        int64  `json:"-"`
 }
@@ -50,7 +51,8 @@ type observation struct {
 func assessCheck(c Check, obs observation) Outcome {
 	o := Outcome{
 		ID: c.ID, ExitCode: obs.exitCode, Signal: obs.signal, DurationMS: obs.durationMS,
-		StdoutBytes: obs.stdoutBytes, StderrBytes: obs.stderrBytes, CleanupUnconfirmed: obs.cleanupFailed,
+		StdoutBytes: obs.stdoutBytes, StderrBytes: obs.stderrBytes,
+		CleanupUnconfirmed: obs.cleanupFailed, OutputIncomplete: obs.outputFailed,
 	}
 	switch {
 	case obs.interrupted:
@@ -63,12 +65,16 @@ func assessCheck(c Check, obs observation) Outcome {
 		o.Status, o.Message = incomplete, fmt.Sprintf("cannot start %q", c.Command[0])
 	case *obs.exitCode != 0:
 		o.Status = failed
-	case obs.outputFailed:
-		o.Status, o.Message = incomplete, "could not finish draining child output"
-	case obs.cleanupFailed:
+	case obs.outputFailed || obs.cleanupFailed:
 		o.Status = incomplete
 	default:
 		o.Status = passed
+	}
+	if obs.outputFailed {
+		if o.Message != "" {
+			o.Message += ". "
+		}
+		o.Message += "could not finish draining child output"
 	}
 	return o
 }
@@ -79,7 +85,7 @@ func Assess(selected []Check, outcomes []Outcome) (Summary, int) {
 	evidenceGap := s.Total == 0 || s.Total != len(outcomes)
 	malfunction := false
 	for i, o := range outcomes {
-		if i >= s.Total || o.ID != selected[i].ID || o.CleanupUnconfirmed {
+		if i >= s.Total || o.ID != selected[i].ID || o.CleanupUnconfirmed || o.OutputIncomplete {
 			evidenceGap = true
 		}
 		switch o.Status {

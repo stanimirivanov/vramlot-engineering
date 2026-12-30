@@ -31,6 +31,7 @@ type response struct {
 		ID, Status, Message string
 		ExitCode            *int
 		Signal              int
+		OutputIncomplete    bool
 	}
 	Plan []struct {
 		ID            string

@@ -41,13 +41,13 @@ Both commands [resolve the consumer root](plan.md#select-a-root) and validate th
 - `check ID` selects exactly one check. Use `check -- ID` for an ID starting with `--`. An unknown ID returns 2. A selected check with an `after` prerequisite is blocked because the prerequisite has no passing result in this invocation. Run `verify` to exercise both.
 - `verify` visits every check in declaration order. Only a passing prerequisite allows its dependent to start. An unmet prerequisite blocks that check and leaves independent checks eligible.
 
-The CLI passes each argument array directly to the executable from the consumer root. There is no shell expansion, retry or automatic installation. Use a path such as `./tool` for a local executable.
+The CLI looks up bare executable names on `PATH` from the consumer root, even when invoked in a subdirectory or with `--root`. If the first match comes from a relative entry, Go rejects it by default and the check is incomplete. Use an explicit path such as `./tool` for a local executable. The CLI passes each argument array directly to the executable. There is no shell expansion, retry or automatic installation.
 
 Native tools can print credentials from their arguments, environment or files. The CLI drains both child streams without storing their contents. For a check that emits output, stderr identifies the check and reports the number of redacted bytes on each stream. Run the native command directly in a trusted environment to inspect its diagnostics.
 
-Each check has its own [deadline](plan.md#declare-checks). A timeout stops that process group. SIGINT or SIGTERM to the CLI stops the active group and blocks the remaining checks.
+Each check has its own [deadline](plan.md#declare-checks). A timeout stops that process group. SIGINT or SIGTERM to the CLI stops the active group and blocks the remaining checks. These rules still apply while draining output after the group leader exits. If the check timed out first, a later interrupt during cleanup leaves the timeout visible and changes the invocation exit to 130.
 
-On Linux the CLI adopts orphaned descendants and uses `/proc` to locate surviving helpers. The cleanup allowance after the direct child exits is 250 ms to drain output and 750 ms to stop and reap descendants. A helper keeping an output pipe open past the drain limit can make a native exit 0 incomplete. Check for surviving processes and listeners before retrying if cleanup is unconfirmed.
+On Linux the CLI adopts orphaned descendants and uses `/proc` to locate surviving helpers. The cleanup allowance after the direct child exits is 250 ms to drain output and 750 ms to stop and reap descendants. Check for surviving processes and listeners before retrying if cleanup is unconfirmed.
 
 ## Read the result
 
@@ -56,5 +56,7 @@ Human and JSON reports use the same outcomes and exit status. JSON adds three fi
 - `scope` is `focused` or `full`. The `plan` still describes the entire declaration.
 - `checks` contains one outcome per selected ID in order, including blocked checks. Each has `id`, `status`, `durationMs` and any diagnostic `message`. A normal exit has a native `exitCode`. Signal termination has a numeric `signal`. A check that never started has neither. A true `cleanupUnconfirmed` flags a cleanup gap even if the native exit is known.
 - `summary` gives the selected `total` and separate counts for `passed`, `failed`, `incomplete` (such as a missing executable or unexpected signal), `timedOut`, `blocked` and `interrupted`. Each check counts once.
+
+If the CLI cannot finish draining either stream, the check includes `outputIncomplete: true`. A native exit 0 then counts as incomplete. A nonzero exit still counts as failed and retains its native code. In both cases the output gap requires exit 3 unless a higher-priority condition applies.
 
 The top-level `exitCode` follows the [execution contract](../docs/engineering-architecture.md#execution-contract). Invalid input stops before execution with 2. During execution, interruption (130) takes precedence over harness or report failure (4), incomplete evidence (3), a completed negative finding (1) and success (0), in that order. Check the actual process exit too. A missing or unwritable report cannot establish a pass.

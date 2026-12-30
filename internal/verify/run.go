@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,10 +16,15 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// Run owns the CLI's subprocesses for one sequential invocation. As a Linux
-// subreaper it inherits orphaned grandchildren, even inside a container whose
-// init process does not reap them.
+// Run owns the CLI's working directory and subprocesses for one invocation.
+// As a Linux subreaper it inherits orphaned grandchildren, even inside a
+// container whose init process does not reap them.
 func Run(ctx context.Context, root string, selected []Check) ([]Outcome, error) {
+	// CommandContext searches PATH before Cmd.Dir takes effect. Search from
+	// the consumer root, including Go's refusal of implicit relative matches.
+	if err := os.Chdir(root); err != nil {
+		return nil, errors.New("cannot enter consumer root")
+	}
 	if err := unix.Prctl(unix.PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0); err != nil {
 		return nil, errors.New("cannot enable child process cleanup")
 	}
@@ -40,15 +46,6 @@ func Run(ctx context.Context, root string, selected []Check) ([]Outcome, error) 
 	return outcomes, nil
 }
 
-// A native command may echo credentials from its arguments, environment or
-// files. Drain without storing or replaying arbitrary bytes.
-type byteCount int64
-
-func (n *byteCount) Write(p []byte) (int, error) {
-	*n += byteCount(len(p))
-	return len(p), nil
-}
-
 // Split the cleanup allowance so a helper holding an inherited pipe cannot
 // consume the time needed to stop and reap it.
 const drainLimit = 250 * time.Millisecond
@@ -60,19 +57,15 @@ func runCheck(parent context.Context, root string, c Check) observation {
 	start := time.Now()
 	cmd := exec.CommandContext(ctx, c.Command[0], c.Command[1:]...)
 	cmd.Dir = root
-	var stdout, stderr byteCount
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return unix.Kill(-cmd.Process.Pid, unix.SIGKILL) }
-	cmd.WaitDelay = drainLimit
-	err := cmd.Run()
-	obs := observation{
-		timedOut:    ctx.Err() == context.DeadlineExceeded,
-		stdoutBytes: int64(stdout), stderrBytes: int64(stderr),
-	}
+	var obs observation
+	runWithOutput(ctx, cmd, &obs)
+	// The check context retains the first cancellation cause. A later
+	// interrupt still determines the invocation exit and blocks future checks.
+	cause := ctx.Err()
+	obs.timedOut = cause == context.DeadlineExceeded
+	obs.interrupted = cause == context.Canceled
 	if state := cmd.ProcessState; state != nil {
-		// Even a zero native exit can leave a pipe open past WaitDelay.
-		obs.outputFailed = state.Success() && err != nil
 		if code := state.ExitCode(); code >= 0 {
 			obs.exitCode = &code
 		} else {
@@ -80,9 +73,64 @@ func runCheck(parent context.Context, root string, c Check) observation {
 		}
 		obs.cleanupFailed = !reapDescendants()
 	}
-	obs.interrupted = parent.Err() != nil
 	obs.durationMS = time.Since(start).Milliseconds()
 	return obs
+}
+
+// Cmd.Wait prioritizes a nonzero exit over a pipe error. Own the pipes so
+// both facts survive, and discard native output without retaining its bytes.
+func runWithOutput(ctx context.Context, cmd *exec.Cmd, obs *observation) {
+	stdout, outWriter, err := os.Pipe()
+	if err != nil {
+		return
+	}
+	stderr, errWriter, err := os.Pipe()
+	if err != nil {
+		stdout.Close()
+		outWriter.Close()
+		return
+	}
+	cmd.Stdout, cmd.Stderr = outWriter, errWriter
+	done := make(chan error, 2)
+	drain := func(r *os.File, count *int64) {
+		var err error
+		*count, err = io.Copy(io.Discard, r)
+		r.Close()
+		done <- err
+	}
+	go drain(stdout, &obs.stdoutBytes)
+	go drain(stderr, &obs.stderrBytes)
+	cancelled := ctx.Done()
+	cmd.Cancel = func() error {
+		// Run waits for this callback. Once the group has been stopped,
+		// allow the readers to drain the last buffered bytes.
+		cancelled = nil
+		unix.Kill(-cmd.Process.Pid, unix.SIGKILL)
+		// The leader may have moved out of its original group.
+		return cmd.Process.Kill()
+	}
+	cmd.Run()
+	outWriter.Close()
+	errWriter.Close()
+
+	timer := time.NewTimer(drainLimit)
+	defer timer.Stop()
+	for pending := 2; pending > 0; {
+		select {
+		case err := <-done:
+			obs.outputFailed = obs.outputFailed || err != nil
+			pending--
+			continue
+		case <-cancelled:
+			// Cancellation arrived after the leader exited. End drainage
+			// now and reap the adopted tree, even across group changes.
+		case <-timer.C:
+		}
+		timer.Stop()
+		cancelled = nil
+		stdout.Close()
+		stderr.Close()
+	}
 }
 
 // The direct child has already been waited for. Reap any remaining descendants

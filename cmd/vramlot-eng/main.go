@@ -51,8 +51,6 @@ type checkInfo struct {
 }
 
 func main() {
-	// Report a closed stdout pipe as a result write failure.
-	signal.Ignore(syscall.SIGPIPE)
 	os.Exit(run(os.Args[1:]))
 }
 
@@ -188,6 +186,9 @@ func execute(o options, parseErr error) result {
 func run(args []string) int {
 	o, err := parse(args)
 	r := execute(o, err)
+	// Only the report writer should ignore SIGPIPE. Native commands inherit
+	// ignored signals across exec.
+	signal.Ignore(syscall.SIGPIPE)
 	if err := render(r, o.json, os.Stdout, os.Stderr); err != nil {
 		fmt.Fprintln(os.Stderr, "cannot write result")
 		return verify.ExecutionExit(r.ExitCode, false, err)

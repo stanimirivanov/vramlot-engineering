@@ -27,24 +27,48 @@ func main() {
 		fmt.Fprintln(os.Stderr, "private-output", os.Args[2])
 	case "signal":
 		syscall.Kill(os.Getpid(), syscall.SIGKILL)
-	case "tree", "detached", "linger":
+	case "regroup":
+		group, err := syscall.Getpgid(os.Getppid())
+		if err != nil {
+			panic(err)
+		}
+		if err := syscall.Setpgid(0, group); err != nil {
+			panic(err)
+		}
+		time.Sleep(time.Second)
+	case "tree", "detached", "linger", "late", "nested", "bridge":
 		child := exec.Command(os.Args[0], "listen")
 		child.Stdout, child.Stderr = os.Stdout, os.Stderr
-		if os.Args[1] != "tree" {
+		switch os.Args[1] {
+		case "nested":
+			child.Args[1] = "bridge"
+		case "late", "bridge":
+			child.Args = append(child.Args, "mark")
+		case "detached", "linger":
 			child.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 		}
-		if os.Args[1] == "linger" {
-			if err := child.Start(); err != nil {
+		if err := child.Start(); err != nil {
+			panic(err)
+		}
+		switch os.Args[1] {
+		case "bridge":
+			// Leave the listener in the original group with a live parent
+			// outside that group.
+			if err := syscall.Setpgid(0, 0); err != nil {
 				panic(err)
 			}
+		case "linger", "late", "nested":
 			for {
 				if _, err := os.Stat("ready"); err == nil {
+					if len(os.Args) > 2 && os.Args[2] == "fail" {
+						os.Exit(23)
+					}
 					return // The listener outlives the direct process and keeps both streams.
 				}
 				time.Sleep(5 * time.Millisecond)
 			}
 		}
-		if err := child.Run(); err != nil {
+		if err := child.Wait(); err != nil {
 			panic(err)
 		}
 	case "listen":
@@ -59,6 +83,14 @@ func main() {
 		}
 		if err := os.Rename("ready.tmp", "ready"); err != nil {
 			panic(err)
+		}
+		if len(os.Args) > 2 && os.Args[2] == "mark" {
+			// A surviving helper can still act after the leader exits, before
+			// the output drain limit. Leave evidence of that side effect.
+			time.Sleep(180 * time.Millisecond)
+			if err := os.WriteFile("late", []byte("ran"), 0600); err != nil {
+				panic(err)
+			}
 		}
 		time.Sleep(8 * time.Second) // Safety bound if the CLI fails to stop the tree.
 	default:

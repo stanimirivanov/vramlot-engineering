@@ -107,6 +107,49 @@ command = ["./native", "pass"]
 		}
 	})
 
+	t.Run("PATH lookup starts at the consumer root", func(t *testing.T) {
+		root := consumer(t, `[[checks]]
+id = "probe"
+command = ["probe", "fail"]
+`)
+		src, fallback := filepath.Join(root, "src"), filepath.Join(root, "fallback")
+		for _, dir := range []string{src, fallback, filepath.Join(root, "bin")} {
+			if err := os.Mkdir(dir, 0700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.Symlink(native, filepath.Join(root, "bin", "probe")); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(fallback, "probe"), []byte("#!/bin/sh\necho fallback >> calls\n"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("PATH", "./bin:"+fallback)
+		for _, dir := range []string{root, src} {
+			out, _ := invoke(t, cli, dir, 3, "verify", "--format=json")
+			if r := decode(t, out); len(r.Checks) != 1 || r.Checks[0].Status != "incomplete" || r.Checks[0].ExitCode != nil {
+				t.Fatalf("implicit relative executable must be rejected: %s", out)
+			}
+		}
+		invoke(t, cli, src, 3, "--root", root, "check", "probe")
+		t.Setenv("PATH", filepath.Join(root, "bin")+":"+fallback)
+		invoke(t, cli, src, 1, "verify")
+		calls(t, root, "fail\n")
+	})
+
+	t.Run("SIGPIPE retains native disposition", func(t *testing.T) {
+		root := consumer(t, `[[checks]]
+id = "pipe"
+command = ["/bin/sh", "-c", "kill -PIPE $$; exit 0"]
+`)
+		out, _ := invoke(t, cli, root, 3, "verify", "--format=json")
+		r := decode(t, out)
+		if len(r.Checks) != 1 || r.Checks[0].Status != "incomplete" ||
+			r.Checks[0].Signal != int(syscall.SIGPIPE) || r.Checks[0].ExitCode != nil {
+			t.Fatalf("lost native SIGPIPE: %s", out)
+		}
+	})
+
 	t.Run("V02 assertion preserves native exit and continues", func(t *testing.T) {
 		root := consumer(t, mixed)
 		out, _ := invoke(t, cli, root, 1, "verify", "--format=json")
@@ -237,37 +280,86 @@ command = ["./native", "pass", "last"]
 		}
 	})
 
+	t.Run("failed native exit retains incomplete drainage", func(t *testing.T) {
+		root := consumer(t, strings.Replace(tree, `"tree"`, `"linger", "fail"`, 1)+"timeoutMs = 3000\n")
+		out, _ := invoke(t, cli, root, 3, "verify", "--format=json")
+		assertStopped(t, root)
+		r := decode(t, out)
+		if r.ExitCode != 3 || r.Summary.Failed != 1 || len(r.Checks) != 1 || r.Checks[0].Status != "failed" ||
+			r.Checks[0].ExitCode == nil || *r.Checks[0].ExitCode != 23 || !r.Checks[0].OutputIncomplete {
+			t.Fatalf("lost failure or drain gap: %s", out)
+		}
+		human, _ := invoke(t, cli, root, 3, "verify")
+		assertStopped(t, root)
+		for _, want := range []string{"exit 23", "failed", "draining child output", "(exit 3)"} {
+			if !strings.Contains(human, want) {
+				t.Errorf("missing %q in %s", want, human)
+			}
+		}
+	})
+
 	t.Run("V05 interrupt tree", func(t *testing.T) {
 		root := consumer(t, strings.Replace(tree, "tree", "detached", 1)+mixed)
-		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-		defer cancel()
-		cmd := exec.CommandContext(ctx, cli, "verify", "--format=json")
-		cmd.Dir, cmd.WaitDelay = root, time.Second
-		var out bytes.Buffer
-		cmd.Stdout = &out
-		if err := cmd.Start(); err != nil {
-			t.Fatal(err)
-		}
-		for {
-			if _, err := os.Stat(filepath.Join(root, "ready")); err == nil {
-				break
-			}
-			if ctx.Err() != nil {
-				t.Fatalf("listener never became ready: %v", cmd.Wait())
-			}
-			time.Sleep(5 * time.Millisecond)
-		}
-		if err := cmd.Process.Signal(os.Interrupt); err != nil {
-			t.Error(err)
-		}
-		if err := cmd.Wait(); cmd.ProcessState.ExitCode() != 130 {
-			t.Fatalf("want interrupt exit 130, got %v, %s", err, &out)
-		}
-		assertStopped(t, root)
-		r := decode(t, out.String())
+		r := interruptCheck(t, cli, root, os.Interrupt, false)
 		if r.ExitCode != 130 || len(r.Checks) != 3 || r.Summary.Interrupted != 1 || r.Summary.Blocked != 2 ||
 			r.Checks[0].Status != "interrupted" || r.Checks[0].Signal == 0 || r.Checks[1].Status != "blocked" {
-			t.Fatalf("unexpected interruption: %s", &out)
+			t.Fatalf("unexpected interruption: %+v", r)
+		}
+		calls(t, root, "detached\nlisten\n")
+	})
+
+	t.Run("deadline stops a leader that changes groups", func(t *testing.T) {
+		root := consumer(t, strings.Replace(tree, "tree", "regroup", 1)+"timeoutMs = 200\n"+mixed)
+		out, _ := invoke(t, cli, root, 3, "verify", "--format=json")
+		r := decode(t, out)
+		if len(r.Checks) != 3 || r.Checks[0].Status != "timedOut" || r.Checks[0].Signal != int(syscall.SIGKILL) || r.Checks[2].Status != "passed" {
+			t.Fatalf("missed leader or independent check: %s", out)
+		}
+		calls(t, root, "regroup\nfail\npass\n")
+	})
+
+	t.Run("cancellation during drain stops the active group", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			mode string
+			sig  os.Signal
+		}{
+			{"deadline", "late", nil},
+			{"intermediate changes groups", "nested", nil},
+			{"interrupt", "late", os.Interrupt},
+			{"terminate", "late", syscall.SIGTERM},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				late := strings.Replace(tree, "tree", tc.mode, 1)
+				var r response
+				var root string
+				want := "interrupted"
+				if tc.sig == nil {
+					root = consumer(t, late+"timeoutMs = 120\n")
+					out, _ := invoke(t, cli, root, 3, "verify", "--format=json")
+					assertStopped(t, root)
+					r = decode(t, out)
+					want = "timedOut"
+				} else {
+					root = consumer(t, late)
+					r = interruptCheck(t, cli, root, tc.sig, true)
+				}
+				if len(r.Checks) != 1 || r.Checks[0].Status != want || r.Checks[0].ExitCode == nil || *r.Checks[0].ExitCode != 0 {
+					t.Fatalf("lost cancellation or leader exit: %+v", r)
+				}
+				if _, err := os.Stat(filepath.Join(root, "late")); !os.IsNotExist(err) {
+					t.Fatalf("helper ran after cancellation: %v", err)
+				}
+			})
+		}
+	})
+
+	t.Run("interrupt during timeout cleanup preserves the timeout", func(t *testing.T) {
+		root := consumer(t, strings.Replace(tree, "tree", "detached", 1)+"timeoutMs = 400\n"+mixed)
+		r := interruptCheck(t, cli, root, os.Interrupt, true)
+		if r.ExitCode != 130 || len(r.Checks) != 3 || r.Summary.TimedOut != 1 || r.Summary.Blocked != 2 ||
+			r.Checks[0].Status != "timedOut" || r.Checks[0].Signal != int(syscall.SIGKILL) {
+			t.Fatalf("interrupt replaced timeout: %+v", r)
 		}
 		calls(t, root, "detached\nlisten\n")
 	})
@@ -289,7 +381,42 @@ command = ["./native", "pass", "last"]
 	})
 }
 
-func assertStopped(t *testing.T, root string) {
+func interruptCheck(t *testing.T, cli, root string, sig os.Signal, afterExit bool) response {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, cli, "verify", "--format=json")
+	cmd.Dir, cmd.WaitDelay = root, time.Second
+	var out bytes.Buffer
+	cmd.Stdout = &out
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	// Wait for the listener and, when requested, the direct child's exit.
+	// Its helper still holds the output pipes during this phase.
+	for {
+		if _, err := os.Stat(filepath.Join(root, "ready")); err == nil {
+			parent, _, _ := listenerInfo(t, root)
+			if !afterExit || syscall.Kill(parent, 0) == syscall.ESRCH {
+				break
+			}
+		}
+		if ctx.Err() != nil {
+			t.Fatalf("did not reach interruption point: %v", cmd.Wait())
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if err := cmd.Process.Signal(sig); err != nil {
+		t.Error(err)
+	}
+	if err := cmd.Wait(); cmd.ProcessState.ExitCode() != 130 {
+		t.Fatalf("want interrupt exit 130, got %v, %s", err, &out)
+	}
+	assertStopped(t, root)
+	return decode(t, out.String())
+}
+
+func listenerInfo(t *testing.T, root string) (int, int, string) {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join(root, "ready"))
 	if err != nil {
@@ -300,6 +427,12 @@ func assertStopped(t *testing.T, root string) {
 	if _, err := fmt.Sscan(string(data), &parent, &child, &address); err != nil {
 		t.Fatal(err)
 	}
+	return parent, child, address
+}
+
+func assertStopped(t *testing.T, root string) {
+	t.Helper()
+	parent, child, address := listenerInfo(t, root)
 	for _, pid := range []int{parent, child} {
 		if err := syscall.Kill(pid, 0); err != syscall.ESRCH {
 			t.Errorf("process %d still present: %v", pid, err)
