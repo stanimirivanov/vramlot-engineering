@@ -13,7 +13,7 @@ git ls-files -- specs/
 ```
 
 1. Read the issue’s scope, blockers, acceptance criteria and verification steps. Name the outcome and the work you will leave untouched. Use the [ownership table](docs/engineering-architecture.md#ownership) to check which repository owns each part. If a dependency is open, identify what can proceed independently.
-2. Look under `specs/` for the capability and check its approval status. Start with [plan inspection](specs/plan.md) or the [completeness rule and reference inventory](specs/verification.md). Record any missing requirement or pending decision. The [architecture](docs/engineering-architecture.md) describes the design. The [decision register](docs/README.md) identifies accepted constraints.
+2. Look under `specs/` for the capability and check its approval status. Start with [plan inspection](specs/plan.md), [local execution](specs/execution.md) or the [completeness rule and reference inventory](specs/verification.md). Record any missing requirement or pending decision. The [architecture](docs/engineering-architecture.md) describes the design. The [decision register](docs/README.md) identifies accepted constraints.
 3. For routine work, use the issue and direct evidence. If a change needs a new behavior decision or would weaken a requirement, take that question to the Vramlot owner before implementing the affected part. Continue independent work within scope.
 
 For example, an issue to explain a focused pass can be verified against the [worked examples](docs/engineering-architecture.md#how-acceptance-works). Changing which checks count as complete would require a separate decision.
@@ -41,12 +41,12 @@ Use Go 1.24 or later. Run `go mod download` from the repository root while onlin
 
 ```sh
 go mod verify
-gofmt -l cmd internal
+gofmt -l cmd internal testdata/consumer
 go vet ./...
 go test -count=1 ./...
 ```
 
-Expect no paths from `gofmt`. The command tests install into a temporary directory, invoke that binary from separate directories and check that planning leaves a marker file absent. For a documentation change, follow the affected links and headings from the README, try the reader’s task and compare the result with each acceptance criterion.
+Expect no paths from `gofmt`. The command tests install into a temporary directory and check that planning leaves a marker file absent. Execution tests build `./testdata/consumer` as a native tool for temporary checkouts. They use Linux process cleanup, a loopback listener and `/dev/full` to exercise cancellation and report failures. For a documentation change, follow the affected links and headings from the README, try the reader’s task and compare the result with each acceptance criterion.
 
 Review the staged content and check whitespace before committing.
 

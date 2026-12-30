@@ -1,0 +1,127 @@
+package verify
+
+import "fmt"
+
+const (
+	passed      = "passed"
+	failed      = "failed"
+	incomplete  = "incomplete"
+	timedOut    = "timedOut"
+	interrupted = "interrupted"
+	blocked     = "blocked"
+)
+
+// Outcome records one selected check. A missing exit code means that the
+// process never started or was terminated by a signal.
+type Outcome struct {
+	ID                 string `json:"id"`
+	Status             string `json:"status"`
+	ExitCode           *int   `json:"exitCode,omitempty"`
+	Signal             int    `json:"signal,omitempty"`
+	DurationMS         int64  `json:"durationMs"`
+	Message            string `json:"message,omitempty"`
+	CleanupUnconfirmed bool   `json:"cleanupUnconfirmed,omitempty"`
+	StdoutBytes        int64  `json:"-"`
+	StderrBytes        int64  `json:"-"`
+}
+
+type Summary struct {
+	Total       int `json:"total"`
+	Passed      int `json:"passed"`
+	Failed      int `json:"failed"`
+	Incomplete  int `json:"incomplete"`
+	Blocked     int `json:"blocked"`
+	TimedOut    int `json:"timedOut"`
+	Interrupted int `json:"interrupted"`
+}
+
+type observation struct {
+	exitCode      *int
+	signal        int
+	durationMS    int64
+	interrupted   bool
+	timedOut      bool
+	cleanupFailed bool
+	outputFailed  bool
+	stdoutBytes   int64
+	stderrBytes   int64
+}
+
+func assessCheck(c Check, obs observation) Outcome {
+	o := Outcome{
+		ID: c.ID, ExitCode: obs.exitCode, Signal: obs.signal, DurationMS: obs.durationMS,
+		StdoutBytes: obs.stdoutBytes, StderrBytes: obs.stderrBytes, CleanupUnconfirmed: obs.cleanupFailed,
+	}
+	switch {
+	case obs.interrupted:
+		o.Status = interrupted
+	case obs.timedOut:
+		o.Status, o.Message = timedOut, fmt.Sprintf("exceeded %d ms", c.TimeoutMS)
+	case obs.signal != 0:
+		o.Status, o.Message = incomplete, "terminated by signal"
+	case obs.exitCode == nil:
+		o.Status, o.Message = incomplete, fmt.Sprintf("cannot start %q", c.Command[0])
+	case *obs.exitCode != 0:
+		o.Status = failed
+	case obs.outputFailed:
+		o.Status, o.Message = incomplete, "could not finish draining child output"
+	case obs.cleanupFailed:
+		o.Status = incomplete
+	default:
+		o.Status = passed
+	}
+	return o
+}
+
+// Assess computes the local process status for the selected scope only.
+func Assess(selected []Check, outcomes []Outcome) (Summary, int) {
+	s := Summary{Total: len(selected)}
+	evidenceGap := s.Total == 0 || s.Total != len(outcomes)
+	malfunction := false
+	for i, o := range outcomes {
+		if i >= s.Total || o.ID != selected[i].ID || o.CleanupUnconfirmed {
+			evidenceGap = true
+		}
+		switch o.Status {
+		case passed:
+			if o.ExitCode == nil || *o.ExitCode != 0 || o.Signal != 0 {
+				malfunction = true
+			}
+			s.Passed++
+		case failed:
+			s.Failed++
+		case incomplete:
+			s.Incomplete++
+		case blocked:
+			s.Blocked++
+		case timedOut:
+			s.TimedOut++
+		case interrupted:
+			s.Interrupted++
+		default:
+			malfunction = true
+		}
+	}
+	code := 0
+	switch {
+	case malfunction:
+		code = 4
+	case evidenceGap || s.Incomplete+s.Blocked+s.TimedOut > 0:
+		code = 3
+	case s.Failed > 0:
+		code = 1
+	}
+	return s, ExecutionExit(code, s.Interrupted > 0, nil)
+}
+
+// ExecutionExit combines the local assessment with cancellation and harness
+// errors, including those outside an individual check (setup and reporting).
+func ExecutionExit(code int, cancelled bool, err error) int {
+	if cancelled || code == 130 {
+		return 130
+	}
+	if err != nil {
+		return 4
+	}
+	return code
+}

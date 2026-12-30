@@ -2,7 +2,7 @@
 
 This repository defines how Vramlot repositories verify a change and share evidence for review. Each consumer owns its native build, tests and product assertions. Engineering owns the common execution rules and the way an independent reviewer checks completeness.
 
-**Current state** — The development build supports `--help`, `--version` and `plan`. It can inspect a consumer’s declaration without running any checks. Check execution, independent acceptance, released binaries and CI gates remain planned.
+**Current state** — The development build can inspect a plan, run one check or verify the local plan. A local pass covers only the requested checks. Independent acceptance, released binaries and CI gates remain planned.
 
 ## Start here
 
@@ -11,6 +11,7 @@ To work on an issue, follow the [contributor guide](CONTRIBUTING.md) from scope 
 | Question | Read |
 |---|---|
 | How do I install a local build and inspect a plan? | [Try the CLI](specs/plan.md#try-it) and check [supported versions](specs/plan.md#supported-versions) |
+| How do I run a check or diagnose a failed verification? | [Run a consumer](specs/execution.md) and [interpret the result](specs/execution.md#read-the-result) |
 | Can a 2/2 pass leave a required check open? | [Completeness rule](specs/verification.md#decide-whether-evidence-is-complete) and [review exercises](testdata/acceptance/cases.md) |
 | Who owns a change to the UI, platform or verification rules? | [Ownership and handoffs](docs/engineering-architecture.md#ownership) and [ADR-001 on independent consumers](docs/decisions/001-keep-consumers-independent.md) |
 | Which decisions are accepted, and how can they change? | [Decision register](docs/README.md) |

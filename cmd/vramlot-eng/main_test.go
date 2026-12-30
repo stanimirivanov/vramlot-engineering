@@ -2,6 +2,7 @@ package main_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 )
 
 type response struct {
@@ -21,10 +23,21 @@ type response struct {
 	Message            string
 	Root               string
 	ManifestSchema     int
-	Plan               []struct {
+	Scope              string
+	Summary            struct {
+		Total, Passed, Failed, Incomplete, Blocked, TimedOut, Interrupted int
+	}
+	Checks []struct {
+		ID, Status, Message string
+		ExitCode            *int
+		Signal              int
+	}
+	Plan []struct {
 		ID            string
 		Executable    string
 		ArgumentCount int
+		After         string
+		TimeoutMS     int
 	}
 }
 
@@ -60,33 +73,41 @@ func consumerRoot(t *testing.T) string {
 	return root
 }
 
-func TestCLI(t *testing.T) {
+func installCLI(t *testing.T) string {
+	t.Helper()
 	bin := t.TempDir()
 	install := exec.Command("go", "install", ".")
 	install.Env = append(os.Environ(), "GOBIN="+bin)
 	if out, err := install.CombinedOutput(); err != nil {
 		t.Fatalf("install: %v\n%s", err, out)
 	}
+	return filepath.Join(bin, "vramlot-eng")
+}
 
+func invoke(t *testing.T, cli, dir string, wantExit int, args ...string) (string, string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, cli, args...)
+	cmd.Dir, cmd.WaitDelay = dir, time.Second
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	err := cmd.Run()
+	if cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != wantExit || (err != nil && wantExit == 0) {
+		t.Fatalf("%q: want exit %d, got %v\nstdout: %s\nstderr: %s", args, wantExit, err, &stdout, &stderr)
+	}
+	return stdout.String(), stderr.String()
+}
+
+func TestCLI(t *testing.T) {
+	cli := installCLI(t)
 	run := func(t *testing.T, dir string, wantExit int, args ...string) string {
 		t.Helper()
-		cmd := exec.Command(filepath.Join(bin, "vramlot-eng"), args...)
-		cmd.Dir = dir
-		var stdout, stderr bytes.Buffer
-		cmd.Stdout, cmd.Stderr = &stdout, &stderr
-		if err := cmd.Run(); err != nil {
-			var exit *exec.ExitError
-			if !errors.As(err, &exit) {
-				t.Fatal(err)
-			}
+		stdout, stderr := invoke(t, cli, dir, wantExit, args...)
+		if stderr != "" {
+			t.Fatalf("%q: unexpected stderr: %s", args, stderr)
 		}
-		if cmd.ProcessState.ExitCode() != wantExit {
-			t.Fatalf("%q: exit %d, want %d\nstdout: %s\nstderr: %s", args, cmd.ProcessState.ExitCode(), wantExit, &stdout, &stderr)
-		}
-		if stderr.Len() != 0 {
-			t.Fatalf("%q: unexpected stderr: %s", args, &stderr)
-		}
-		return stdout.String()
+		return stdout
 	}
 
 	t.Run("outside a checkout", func(t *testing.T) {
@@ -165,8 +186,8 @@ id = "unit"
 command = ["full  test"]
 `)
 		human := run(t, root, 0, "plan")
-		want := `  "unit  full"  "test" (arguments: 0)
-  "unit"  "full  test" (arguments: 0)
+		want := `  "unit  full"  "test" (arguments: 0) timeout 60000 ms
+  "unit"  "full  test" (arguments: 0) timeout 60000 ms
 `
 		if !strings.HasSuffix(human, want) || !strings.Contains(human, `my\nrepo"`) || strings.Count(human, "\n") != 3 {
 			t.Fatalf("want a single header and two distinct rows, got %q", human)
@@ -354,7 +375,7 @@ last"""]
 			{[]string{"plan", "--format=human", "--format", "json"}, "--format"},
 			{[]string{"plan", "--format=json", "--format", "human"}, "--format"},
 			{[]string{"plan", "extra", "--format=json"}, "command"},
-			{[]string{"verify", "--format=json"}, "command"},
+			{[]string{"verify", "extra", "--format=json"}, "command"},
 			{[]string{"--format=json"}, "command"},
 			{[]string{"--help", "--root", ".", "--format=json"}, "--root"},
 		} {
@@ -367,7 +388,7 @@ last"""]
 	t.Run("human error goes to stderr", func(t *testing.T) {
 		root := consumerRoot(t)
 		manifest(t, root, valid+"unexpected = 'private value'")
-		cmd := exec.Command(filepath.Join(bin, "vramlot-eng"), "plan", "--format=human")
+		cmd := exec.Command(cli, "plan", "--format=human")
 		cmd.Dir = root
 		stdout, err := cmd.Output()
 		var exit *exec.ExitError
@@ -388,7 +409,7 @@ last"""]
 		if err := reader.Close(); err != nil {
 			t.Fatal(err)
 		}
-		cmd := exec.Command(filepath.Join(bin, "vramlot-eng"), "--version", "--format=json")
+		cmd := exec.Command(cli, "--version", "--format=json")
 		cmd.Dir = t.TempDir()
 		cmd.Stdout = writer
 		var exit *exec.ExitError

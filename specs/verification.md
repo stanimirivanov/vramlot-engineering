@@ -28,7 +28,7 @@ Each reference checkout on Linux AMD64 has three mandatory checks. Run them from
 | Platform | `vet` | `go vet ./...` | Analysis of the module’s packages |
 | Platform | `build` | `go build -o /dev/null .` | Build of the root provider |
 
-These commands describe the fixtures. This repository does not ship the fixtures or an installed verifier yet. Use the [review exercises](../testdata/acceptance/cases.md) to test the rule by hand.
+These commands describe the reference fixtures. The [local executor](execution.md) runs declared commands. The reference fixtures and independent evaluator remain planned. Use the [review exercises](../testdata/acceptance/cases.md) to test the rule by hand.
 
 ## What an approval covers
 
