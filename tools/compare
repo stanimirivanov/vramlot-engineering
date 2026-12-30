@@ -1,0 +1,56 @@
+#!/bin/bash -p
+# Require matching inputs and verdicts from both jobs. Keep the two Git
+# installations separate, but reconcile each with its independent observer.
+set -euo pipefail
+(( $# == 3 )) || { echo 'usage: compare LOCAL HOSTED-CONSUMERS HOSTED-CONTROLS' >&2; exit 2; }
+cmp -- "$1/source.json" "$2/source.json"
+cmp -- "$1/source.json" "$3/source.json"
+for name in platform ui omission interruption replacement evaluator stale baseline evidence; do
+    local_dir=$1/$name
+    hosted=$3/$name
+    expected=3
+    if [[ $name == platform || $name == ui ]]; then
+        hosted=$2/$name
+        expected=0
+    fi
+    report=report.json
+    manifest=engineering.toml
+    if [[ $name == evidence ]]; then report=withheld-report.json; fi
+    if [[ $name == baseline ]]; then manifest=withheld-engineering.toml; fi
+    for file in authority.json reviewed.pin "$manifest" report.exit decision.exit; do
+        [[ -s $local_dir/$file ]]
+        cmp -- "$local_dir/$file" "$hosted/$file"
+    done
+    if [[ $name == omission ]]; then
+        cmp -- "$local_dir/candidate-checker.stdout" "$hosted/candidate-checker.stdout"
+    fi
+    for dir in "$local_dir" "$hosted"; do
+        [[ -f $dir/report.stderr && -f $dir/decision.stderr ]]
+        [[ $(<"$dir/decision.exit") == "$expected" ]]
+        # A combined stream can have three objects even when one file is empty.
+        for document in "$report" decision.json observation.json; do
+            jq -es 'length == 1 and (.[0] | type) == "object"' "$dir/$document" >/dev/null
+        done
+        jq -es --argjson exit "$(cat "$dir/report.exit")" --argjson decision "$expected" '
+          . as [$r,$d,$o] |
+          length == 3 and $r.command == "verify" and $r.scope == "full" and
+          $r.exitCode == $exit and $o.exitCode == $exit and $d.acceptance.localExit == $exit and
+          $d.exitCode == $decision and $d.acceptance.complete == ($decision == 0) and
+          ($o.git.sha256 | length) == 64 and $r.inputs.git == $o.git and
+          $o.executor == $d.acceptance.executor and
+          all($r.checks[]; .tool == ($o.tools | first(.[]))) and
+          ($decision != 0 or ($d.acceptance.reason == "complete" and
+            $d.acceptance.revision == $r.inputs.revision and $r.summary.passed == 3 and $r.summary.total == 3))
+        ' "$dir/$report" "$dir/decision.json" "$dir/observation.json" >/dev/null
+    done
+    jq -es '
+      def comparable:
+        . as [$r,$d,$o] |
+        [($r | del(.root,.inputs.git,.inputs.provider.path,.checks[].durationMs,.checks[].tool.path)),
+         ($d | del(.acceptance.executor.path,.acceptance.evaluator.path)),
+         ($o | del(.snapshot.root,.executor.path,.git,.tools[].path))];
+      length == 6 and (.[0:3] | comparable) == (.[3:6] | comparable)
+    ' "$local_dir/$report" "$local_dir/decision.json" "$local_dir/observation.json" \
+      "$hosted/$report" "$hosted/decision.json" "$hosted/observation.json" >/dev/null
+    printf '%s matches\n' "$name"
+done

@@ -66,6 +66,8 @@ For [release recovery](specs/release.md), run `go test -count=1 -v ./cmd/vramlot
 
 For [direct acquisition](specs/acquisition.md), check `bash -n tools/eng` and run `go test -count=1 -v -run '^Test(Acquisition|ExecutorChange)$' ./cmd/vramlot-eng`. Confirm that strace ran the connection denial cases.
 
+For [runner verification](specs/runner.md), run the frozen controller separately against the submitted commit and compare the actual hosted evidence. Ordinary unit tests omit this tagged rehearsal.
+
 For a documentation change, follow the affected links and headings from the README, try the reader’s task and compare the result with each acceptance criterion.
 
 Review the staged content and check whitespace before committing.
