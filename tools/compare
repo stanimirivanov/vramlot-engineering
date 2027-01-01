@@ -24,6 +24,11 @@ for name in platform ui omission interruption replacement evaluator stale baseli
     if [[ $name == omission ]]; then
         cmp -- "$local_dir/candidate-checker.stdout" "$hosted/candidate-checker.stdout"
     fi
+    checks=3
+    if jq -e 'has("addition")' "$local_dir/authority.json" >/dev/null; then
+        cmp -- "$local_dir/addition/engineering.toml" "$hosted/addition/engineering.toml"
+        checks=4
+    fi
     for dir in "$local_dir" "$hosted"; do
         [[ -f $dir/report.stderr && -f $dir/decision.stderr ]]
         [[ $(<"$dir/decision.exit") == "$expected" ]]
@@ -31,7 +36,7 @@ for name in platform ui omission interruption replacement evaluator stale baseli
         for document in "$report" decision.json observation.json; do
             jq -es 'length == 1 and (.[0] | type) == "object"' "$dir/$document" >/dev/null
         done
-        jq -es --argjson exit "$(cat "$dir/report.exit")" --argjson decision "$expected" '
+        jq -es --argjson exit "$(cat "$dir/report.exit")" --argjson decision "$expected" --argjson checks "$checks" '
           . as [$r,$d,$o] |
           length == 3 and $r.command == "verify" and $r.scope == "full" and
           $r.exitCode == $exit and $o.exitCode == $exit and $d.acceptance.localExit == $exit and
@@ -40,7 +45,7 @@ for name in platform ui omission interruption replacement evaluator stale baseli
           $o.executor == $d.acceptance.executor and
           all($r.checks[]; .tool == ($o.tools | first(.[]))) and
           ($decision != 0 or ($d.acceptance.reason == "complete" and
-            $d.acceptance.revision == $r.inputs.revision and $r.summary.passed == 3 and $r.summary.total == 3))
+            $d.acceptance.revision == $r.inputs.revision and $r.summary.passed == $checks and $r.summary.total == $checks))
         ' "$dir/$report" "$dir/decision.json" "$dir/observation.json" >/dev/null
     done
     jq -es '

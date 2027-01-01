@@ -14,6 +14,8 @@ To work on an issue, follow the [contributor guide](CONTRIBUTING.md) from scope 
 | How do I verify a tagged build and recover the same bytes? | [Build, test and recover the executable](specs/release.md) |
 | How do I install a specific build or reverse an upgrade? | [Acquire and select the CLI](specs/acquisition.md) |
 | How do I reproduce the hosted controls? | [Compare a local run with hosted evidence](specs/runner.md) |
+| How do I hand off a UI-only change? | [Contributor walkthrough](specs/contributor.md) |
+| How do I run the independent review? | [Coordinator and reviewer checklist](specs/handoff.md) |
 | How do I run a check or diagnose a failed verification? | [Run a consumer](specs/execution.md) and [interpret the result](specs/execution.md#read-the-result) |
 | Can a 2/2 pass leave a required check open? | [Completeness rule](specs/verification.md#decide-whether-evidence-is-complete) and [review exercises](testdata/acceptance/cases.md) |
 | How can I assess a submitted report independently? | [Prepare the reviewer inputs and run acceptance](specs/acceptance.md) |
